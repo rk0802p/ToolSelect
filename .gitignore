@@ -1,0 +1,79 @@
+# Private learning and interview preparation notes (local only)
+/learning_journal.md
+/interview_prep.md
+
+# Private agent instructions (local only)
+/AGENTS.md
+
+# Virtual environments
+/.venv/
+/venv/
+/env/
+
+# Python bytecode and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+/build/
+/dist/
+/.eggs/
+pip-wheel-metadata/
+
+# Testing, linting, and typing caches
+/.pytest_cache/
+/.ruff_cache/
+/.mypy_cache/
+/.coverage
+/coverage.xml
+/htmlcov/
+
+# Local environment files and secrets (keep .env.example tracked)
+/.env
+/.env.*
+!/.env.example
+
+# IDE and OS temporary files
+.vscode/
+.idea/
+*.swp
+*.swo
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Generated ML artifacts, model weights, checkpoints, and bulky caches
+# (Keep future small versioned configs, manifests, and summary metadata trackable)
+/artifacts/models/
+/artifacts/checkpoints/
+/artifacts/onnx/
+/artifacts/embeddings/
+/artifacts/tmp/
+/models/
+/checkpoints/
+/cache/
+*.pt
+*.pth
+*.safetensors
+*.onnx
+*.onnx.data
+*.bin
+*.npy
+*.npz
+*.parquet
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Large raw/temporary datasets (track future curated JSONL manifests selectively)
+/data/raw/
+/data/interim/
+/data/cache/
+
+# Local logs
+*.log
+/logs/

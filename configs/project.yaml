@@ -1,0 +1,20 @@
+# ToolSelect base project configuration (Phase 1 foundation)
+# Paths are relative to the repository root (no machine-specific absolute paths).
+
+project:
+  name: "ToolSelect"
+  stage: "phase-1-foundation"
+  description: "CPU-first, trainable tool selection and routing engine for AI agents"
+
+paths:
+  catalog_dir: "catalog"
+  data_dir: "data"
+  artifacts_dir: "artifacts"
+  experiments_dir: "artifacts/experiments"
+
+runtime:
+  device: "cpu"
+  num_threads: 6
+  seed: 42
+  dry_run_default: true
+  log_level: "INFO"
