@@ -12,6 +12,13 @@ dependencies = [
 [project.scripts]
 toolselect = "toolselect.cli:main"
 
+[project.optional-dependencies]
+classical = [
+    "numpy>=1.26,<3",
+    "psutil>=6.0,<7",
+    "scikit-learn>=1.5,<2",
+]
+
 [dependency-groups]
 dev = [
     "pytest>=8.0,<9",

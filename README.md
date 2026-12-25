@@ -4,8 +4,10 @@ A CPU-first, trainable natural-language tool-selection and routing engine for AI
 
 ToolSelect treats tool routing as a **supervised, measurable ML and systems engineering problem**—combining classical and neural baselines, frozen transformer embeddings, semantic retrieval for dynamic catalogs, independent confidence calibration, OOD/ambiguity abstention, argument validation, and policy-gated sandbox execution.
 
-> **Current Status (Phase 3 Pilot Dataset & Leakage Prevention):**  
-> The project specification (`PROJECT_SPEC.md`), reproducible Python 3.11 + `uv` environment, validated YAML config loader, scoped logging utility, **30-tool canonical JSON catalog** (`catalog/tools_v1.json`, now bundled inside the wheel too), **900-example synthetic AI-assisted pilot dataset** (`data/pilot/pilot_v0_1.jsonl`, `review_status = "unreviewed"`), duplicate/near-duplicate auditor, deterministic group-aware splitter (`data/pilot/splits/pilot_v0_1_seed42.json`), dataset card (`docs/dataset_card.md`), CLI commands, automated tests, and CI workflow exist today. **No trained model, embeddings, retrieval index, API server, ONNX export, sandbox database, or evaluation benchmark has been implemented or measured yet.**
+> **Current Status (Phase 4 Classical ML Baselines — Provisional):**  
+> The project specification (`PROJECT_SPEC.md`), reproducible Python 3.11 + `uv` environment, **30-tool canonical JSON catalog** (`catalog/tools_v1.json`, wheel-bundled), **900-example synthetic AI-assisted pilot dataset** (`data/pilot/pilot_v0_1.jsonl`, `review_status = "unreviewed"`), duplicate auditor, group-aware split manifest, and **Phase 4 classical ML baselines** (deterministic keyword router, Multinomial Naive Bayes, Logistic Regression, and Linear SVM via optional `--extra classical`) are implemented and evaluated via 5-fold group-aware CV on the 510-row `train+dev` supported pool (`pilot_test` kept sealed). **All scores are uncalibrated and provisional on synthetic unreviewed data.** Embeddings, neural heads, calibration, OOD/abstention, retrieval, argument extraction, sandbox DB, API server, ONNX export, and UI are **not yet implemented**.
+
+See [docs/baseline_report_phase4.md](docs/baseline_report_phase4.md) for the actual provisional baseline comparison, slice metrics, confusion analysis, non-supported diagnostic, and CPU/RAM benchmarks.
 
 ## Problem Statement
 
@@ -39,27 +41,33 @@ ToolSelect/
 ├── catalog/
 │   └── tools_v1.json         # Authoritative 30-tool JSON catalog (6 domains x 5 tools)
 ├── configs/
-│   └── project.yaml          # Portable base configuration
+│   ├── project.yaml          # Portable base configuration
+│   └── baselines_v1.yaml     # Phase 4 classical baseline CV suite config
 ├── data/
 │   └── pilot/
 │       ├── pilot_v0_1.jsonl  # 900 synthetic AI-assisted pilot records (unreviewed)
 │       ├── manifest.json     # Dataset hashes, stats, duplicate & split summaries
+│       ├── review_sample_seed42.json # 100-item prioritized owner review queue
 │       └── splits/
 │           └── pilot_v0_1_seed42.json # Group-aware 70/15/15 split manifest
 ├── docs/
 │   ├── architecture.md       # High-level architecture & module boundaries
 │   ├── catalog_design.md     # Representation trade-offs, invariants & versioning
 │   ├── annotation_guidelines.md # Dataset labeling rules & boundary table
-│   └── dataset_card.md       # Honest pilot dataset card & limitations
+│   ├── dataset_card.md       # Honest pilot dataset card & limitations
+│   └── baseline_report_phase4.md # Provisional Phase 4 CV comparison & benchmarks
 ├── src/
 │   └── toolselect/
 │       ├── __init__.py       # Package metadata (__version__)
 │       ├── __main__.py       # `python -m toolselect` entrypoint
+│       ├── baselines.py      # Model 0 keyword router + TF-IDF NB/LR/LinearSVC pipelines
 │       ├── catalog.py        # Catalog validator, hashing, lookup, bundled loader & MCP export
-│       ├── cli.py            # CLI (info, config, catalog & dataset commands)
+│       ├── cli.py            # CLI (info, config, catalog, dataset & baseline commands)
 │       ├── config.py         # Pydantic v2 YAML config loader & validator
 │       ├── dataset.py        # Dataset schema, validator, hashing, stats & feature guard
 │       ├── dedup.py          # Normalization, exact/near-dup & template-cluster audit
+│       ├── evaluation.py     # Score semantics, metrics, slices, confusions & fold stats
+│       ├── experiments.py    # Group-CV runner, tracking, joblib persistence & benchmarking
 │       ├── logging_utils.py  # Scoped package logger helper
 │       └── splits.py         # Deterministic stratified group splitter & leakage verifier
 ├── tests/
@@ -67,6 +75,7 @@ ToolSelect/
 │   ├── test_config.py        # Config loading & validation failure tests
 │   ├── test_catalog.py       # Catalog schema, policy, hash, lookup & CLI tests
 │   ├── test_dataset.py       # Dataset schema, dedup, splitting, leakage & CLI tests
+│   ├── test_baselines.py     # Metrics, anti-leakage, models, persistence & CLI tests
 │   └── test_cli.py           # CLI & module entrypoint tests
 └── .github/
     └── workflows/
@@ -78,16 +87,20 @@ ToolSelect/
 Development is scoped for **CPU-only execution** (no CUDA required) with a conservative memory footprint and configurable batch sizes and thread counts.
 
 To stay lightweight and portable:
-- Phase 1 installs only lightweight runtime dependencies (`pydantic`, `pyyaml`) and dev tools (`pytest`, `ruff`).
-- Heavy dependencies (`numpy`, `scikit-learn`, `torch`, `sentence-transformers`, `onnxruntime`, `fastapi`) are intentionally deferred until the phases that actually consume them.
+- Base runtime dependencies stay minimal (`pydantic`, `pyyaml`; `.venv` ~`46.00 MiB`).
+- Classical ML dependencies (`numpy`, `scikit-learn`, `psutil`, with transitive `scipy`, `joblib`, `threadpoolctl`) live in the optional `--extra classical` group (`.venv` ~`220.95 MiB`).
+- Heavy neural/serving dependencies (`torch`, `sentence-transformers`, `onnxruntime`, `fastapi`) remain deferred until their respective phases.
 
 ## Local Setup (Windows PowerShell)
 
 Prerequisites: **Python 3.11**, **[uv](https://docs.astral.sh/uv/)**, and **Git**.
 
 ```powershell
-# Install exact locked dependencies into a local .venv
+# Install exact locked dependencies (base CLI only)
 uv sync --locked
+
+# Or include optional classical ML baseline dependencies (NumPy, scikit-learn, psutil)
+uv sync --locked --extra classical
 
 # Verify CLI help, version, and runtime info
 uv run python -m toolselect --help
@@ -107,6 +120,14 @@ uv run python -m toolselect validate-dataset --require-all-tools
 uv run python -m toolselect dataset-stats --splits data/pilot/splits/pilot_v0_1_seed42.json
 uv run python -m toolselect audit-dataset
 uv run python -m toolselect split-dataset --verify-only --require-full-coverage
+
+# Train, compare, inspect, predict, and benchmark Phase 4 classical baselines (pilot_test sealed)
+uv run python -m toolselect train-baselines --config configs/baselines_v1.yaml
+uv run python -m toolselect compare-experiments --experiments-dir artifacts/experiments
+uv run python -m toolselect evaluate-baselines --experiment artifacts/experiments/phase4_pilot_v0_1__lr_wordchar_c3
+uv run python -m toolselect predict-tool "Find all overdue invoices for Acme" --keyword
+uv run python -m toolselect predict-tool "Find all overdue invoices for Acme" --artifact artifacts/experiments/phase4_pilot_v0_1__lr_wordchar_c3/model.joblib
+uv run python -m toolselect benchmark-baselines --artifact artifacts/experiments/phase4_pilot_v0_1__lr_wordchar_c3/model.joblib
 ```
 
 *(On Linux/macOS, the exact same `uv` commands apply.)*
@@ -131,7 +152,7 @@ uv run pytest
 | 1 | Repository, Python 3.11 + `uv`, minimal package, CLI, tests, lint, CI, docs | Complete (local + wheel verified) |
 | 2 | Versioned 30-tool catalog, schemas, risk/permission metadata, labeling guide | Complete (local) |
 | 3 | Validated pilot dataset (~500–1,000 examples) & group-aware splits | Complete (900 synthetic unreviewed drafts) |
-| 4 | Classical baselines (keyword, TF-IDF + NB / LogReg / Linear SVM) | Planned |
+| 4 | Classical baselines (keyword, TF-IDF + NB / LogReg / Linear SVM) | Complete (provisional uncalibrated pilot CV; `pilot_test` sealed) |
 | 5–9 | Expanded dataset, frozen MiniLM embeddings, MLP, calibration, OOD/abstention | Planned |
 | 10–12 | Dynamic retrieval/ranker, argument extraction, SQLite sandbox | Planned |
 | 13–15 | FastAPI service, ONNX CPU optimization, frozen evaluation & ablations | Planned |

@@ -1,8 +1,8 @@
-"""Command-line interface for ToolSelect (Phase 3 pilot dataset foundation).
+"""Command-line interface for ToolSelect (Phase 4 classical ML baselines).
 
-Only real, implemented commands are exposed here. Training, embedding,
-evaluation, retrieval, routing, and serving commands will be added in their
-respective phases.
+Only real, implemented commands are exposed here. Embedding, neural head,
+calibration, OOD, retrieval, sandbox, API, and ONNX commands will be added in
+their respective phases.
 """
 
 from __future__ import annotations
@@ -35,6 +35,13 @@ from toolselect.dataset import (
     load_and_validate_dataset,
 )
 from toolselect.dedup import audit_duplicates
+from toolselect.experiments import (
+    benchmark_router,
+    load_experiment_suite_config,
+    load_experiments,
+    load_model_artifact,
+    run_cv_experiment,
+)
 from toolselect.logging_utils import VALID_LOG_LEVELS, configure_logging
 from toolselect.splits import (
     SplitError,
@@ -45,8 +52,10 @@ from toolselect.splits import (
 )
 
 DEFAULT_CONFIG_PATH = Path("configs/project.yaml")
+DEFAULT_BASELINE_CONFIG_PATH = Path("configs/baselines_v1.yaml")
 DEFAULT_DATASET_PATH = Path("data/pilot/pilot_v0_1.jsonl")
 DEFAULT_SPLIT_OUTPUT_PATH = Path("data/pilot/splits/pilot_v0_1_seed42.json")
+DEFAULT_EXPERIMENTS_DIR = Path("artifacts/experiments")
 
 
 @contextmanager
@@ -70,7 +79,7 @@ def collect_runtime_info() -> dict[str, Any]:
         "platform": platform.platform(),
         "machine": platform.machine(),
         "cpu_count_logical": os.cpu_count(),
-        "phase_status": "Phase 3 pilot dataset & leakage prevention (no trained model yet)",
+        "phase_status": "Phase 4 classical ML baselines (uncalibrated provisional pilot)",
     }
 
 
@@ -437,13 +446,372 @@ def _cmd_split_dataset(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_train_baselines(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    try:
+        suite = load_experiment_suite_config(args.config)
+        n_folds = args.n_folds if args.n_folds is not None else suite.n_folds
+        seed = args.seed if args.seed is not None else suite.seed
+        num_threads = args.threads if args.threads is not None else suite.num_threads
+        output_dir = Path(args.output_dir)
+        selected_names = set(args.model) if args.model else None
+
+        with _load_cli_catalog(args.catalog) as (catalog, _, _):
+            records = load_and_validate_dataset(args.dataset, catalog)
+            manifest = load_split_manifest(args.splits)
+            split_errors = verify_split_manifest(manifest, records, catalog)
+            if split_errors:
+                raise SplitError(
+                    "Split manifest verification failed:\n  " + "\n  ".join(split_errors)
+                )
+
+            runs: list[dict[str, Any]] = []
+            if suite.include_keyword_baseline and (
+                selected_names is None or "keyword_rules" in selected_names
+            ):
+                logger.info("Running Model 0: keyword_rules (5-fold group CV, pilot_test sealed)")
+                runs.append(
+                    run_cv_experiment(
+                        experiment_id=f"{suite.suite_name}__keyword_rules",
+                        model_name="keyword_rules",
+                        model_family="keyword_rules",
+                        model_config=None,
+                        records=records,
+                        catalog=catalog,
+                        split_manifest=manifest,
+                        include_splits=suite.include_splits,
+                        sealed_splits=suite.sealed_splits,
+                        n_folds=n_folds,
+                        seed=seed,
+                        num_threads=num_threads,
+                        top_k=suite.top_k,
+                        output_dir=output_dir,
+                        save_artifact=False,
+                        run_benchmark=not args.skip_benchmark,
+                    )
+                )
+
+            for mcfg in suite.models:
+                if selected_names is not None and mcfg.name not in selected_names:
+                    continue
+                logger.info(
+                    "Running %s (%s, %d-fold group CV)",
+                    mcfg.name,
+                    mcfg.model_family,
+                    n_folds,
+                )
+                runs.append(
+                    run_cv_experiment(
+                        experiment_id=f"{suite.suite_name}__{mcfg.name}",
+                        model_name=mcfg.name,
+                        model_family=mcfg.model_family,
+                        model_config=mcfg,
+                        records=records,
+                        catalog=catalog,
+                        split_manifest=manifest,
+                        include_splits=suite.include_splits,
+                        sealed_splits=suite.sealed_splits,
+                        n_folds=n_folds,
+                        seed=seed,
+                        num_threads=num_threads,
+                        top_k=suite.top_k,
+                        output_dir=output_dir,
+                        save_artifact=not args.no_save_artifacts,
+                        run_benchmark=not args.skip_benchmark,
+                    )
+                )
+
+            if not runs:
+                logger.error("No models matched --model filter.")
+                return 1
+    except (CatalogError, DatasetError, SplitError, ValueError, ImportError) as exc:
+        logger.error("%s", exc)
+        return 1
+
+    rows = [
+        {
+            "experiment_id": r["experiment_id"],
+            "model_name": r["model_name"],
+            "model_family": r["model_family"],
+            "score_kind": r["score_kind"],
+            "oof_macro_f1": r["oof_metrics"]["macro_f1"],
+            "oof_accuracy": r["oof_metrics"]["accuracy"],
+            "cv_macro_f1_mean": r["fold_summary"]["metrics"]["macro_f1"]["mean"],
+            "cv_macro_f1_std": r["fold_summary"]["metrics"]["macro_f1"]["std"],
+            "recall_at_3": r["oof_metrics"]["top_k_recall"]["recall_at_3"],
+            "mrr": r["oof_metrics"]["mrr"],
+            "conv_warnings": r["convergence_warnings_total"],
+            "warm_p50_ms": r["benchmark"]["latency_ms"]["p50"] if r.get("benchmark") else None,
+        }
+        for r in runs
+    ]
+    rows.sort(key=lambda item: (-item["oof_macro_f1"], -item["mrr"], item["model_name"]))
+
+    if args.json:
+        print(json.dumps({"experiments_dir": str(output_dir), "results": rows}, indent=2))
+    else:
+        print(
+            f"Completed {len(runs)} provisional baseline experiment(s) "
+            f"(pilot_test sealed) -> {output_dir}"
+        )
+        print(
+            f"{'MODEL':<24} {'FAMILY':<20} {'OOF F1':>7} {'CV F1±STD':>14} "
+            f"{'ACC':>7} {'R@3':>7} {'MRR':>7} {'WARN':>4} {'P50ms':>7}"
+        )
+        for row in rows:
+            p50 = f"{row['warm_p50_ms']:.3f}" if row["warm_p50_ms"] is not None else "-"
+            print(
+                f"{row['model_name']:<24} {row['model_family']:<20} "
+                f"{row['oof_macro_f1']:>7.4f} "
+                f"{row['cv_macro_f1_mean']:>6.4f}±{row['cv_macro_f1_std']:<6.4f} "
+                f"{row['oof_accuracy']:>7.4f} {row['recall_at_3']:>7.4f} "
+                f"{row['mrr']:>7.4f} {row['conv_warnings']:>4} {p50:>7}"
+            )
+    return 0
+
+
+def _cmd_compare_experiments(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    exps = load_experiments(args.experiments_dir)
+    if not exps:
+        logger.error("No experiment.json files found in %s", args.experiments_dir)
+        return 1
+    rows = [
+        {
+            "experiment_id": r["experiment_id"],
+            "model_name": r["model_name"],
+            "model_family": r["model_family"],
+            "score_kind": r["score_kind"],
+            "n_oof": r["oof_metrics"]["n_samples"],
+            "oof_macro_f1": r["oof_metrics"]["macro_f1"],
+            "cv_macro_f1_mean": r["fold_summary"]["metrics"]["macro_f1"]["mean"],
+            "cv_macro_f1_std": r["fold_summary"]["metrics"]["macro_f1"]["std"],
+            "oof_accuracy": r["oof_metrics"]["accuracy"],
+            "recall_at_3": r["oof_metrics"]["top_k_recall"]["recall_at_3"],
+            "recall_at_5": r["oof_metrics"]["top_k_recall"]["recall_at_5"],
+            "mrr": r["oof_metrics"]["mrr"],
+            "vocab_size": r.get("model_dimensions", {}).get("vocabulary_size", 0),
+            "artifact_bytes": r["artifact"]["artifact_bytes"] if r.get("artifact") else None,
+            "warm_p50_ms": r["benchmark"]["latency_ms"]["p50"] if r.get("benchmark") else None,
+            "warm_p95_ms": r["benchmark"]["latency_ms"]["p95"] if r.get("benchmark") else None,
+            "conv_warnings": r["convergence_warnings_total"],
+        }
+        for r in exps
+    ]
+    rows.sort(key=lambda item: (-item["oof_macro_f1"], -item["mrr"], item["model_name"]))
+    if args.json:
+        print(json.dumps(rows, indent=2))
+    else:
+        print(f"Compared {len(rows)} experiment(s) from {args.experiments_dir}:")
+        print(
+            f"{'MODEL':<24} {'FAMILY':<20} {'F1':>7} {'CV MEAN±STD':>14} "
+            f"{'R@3':>7} {'R@5':>7} {'MRR':>7} {'VOCAB':>6} {'KB':>7} {'P50ms':>7}"
+        )
+        for row in rows:
+            kb = f"{row['artifact_bytes'] / 1024:.1f}" if row["artifact_bytes"] else "-"
+            p50 = f"{row['warm_p50_ms']:.3f}" if row["warm_p50_ms"] is not None else "-"
+            print(
+                f"{row['model_name']:<24} {row['model_family']:<20} "
+                f"{row['oof_macro_f1']:>7.4f} "
+                f"{row['cv_macro_f1_mean']:>6.4f}±{row['cv_macro_f1_std']:<6.4f} "
+                f"{row['recall_at_3']:>7.4f} {row['recall_at_5']:>7.4f} "
+                f"{row['mrr']:>7.4f} {row['vocab_size']:>6} {kb:>7} {p50:>7}"
+            )
+    return 0
+
+
+def _cmd_evaluate_baselines(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    exp_path = Path(args.experiment)
+    if exp_path.is_dir():
+        exp_path = exp_path / "experiment.json"
+    if not exp_path.is_file():
+        logger.error("Experiment manifest not found: %s", exp_path)
+        return 1
+    data = json.loads(exp_path.read_text(encoding="utf-8"))
+    if args.json:
+        print(json.dumps(data, indent=2))
+    else:
+        om = data["oof_metrics"]
+        fs = data["fold_summary"]["metrics"]
+        print(f"Experiment: {data['experiment_id']} ({data['status']})")
+        print(
+            f"Model:      {data['model_name']} ({data['model_family']}) | "
+            f"score_kind={data['score_kind']} ({data['score_calibration_status']})"
+        )
+        print(
+            f"Protocol:   {data['cv_protocol']['n_folds']}-fold group CV "
+            f"(n={om['n_samples']}, pilot_test_touched={data['cv_protocol']['pilot_test_touched']})"
+        )
+        print(
+            f"OOF:        acc={om['accuracy']:.4f} macro_f1={om['macro_f1']:.4f} "
+            f"weighted_f1={om['weighted_f1']:.4f} mrr={om['mrr']:.4f} "
+            f"R@3={om['top_k_recall']['recall_at_3']:.4f} "
+            f"R@5={om['top_k_recall']['recall_at_5']:.4f}"
+        )
+        print(
+            f"CV mean±sd: acc={fs['accuracy']['mean']:.4f}±{fs['accuracy']['std']:.4f} "
+            f"macro_f1={fs['macro_f1']['mean']:.4f}±{fs['macro_f1']['std']:.4f}"
+        )
+        print("Slices (label_type):")
+        for sname, sinfo in data["slice_metrics"]["label_type"].items():
+            print(
+                f"  {sname:<20} n={sinfo['n_samples']:>3} acc={sinfo['accuracy']:.4f} "
+                f"R@3={sinfo['top_k_recall']['recall_at_3']:.4f}"
+            )
+        print("Top confusions:")
+        for c in data["top_confusions"][:8]:
+            print(f"  {c['true_tool']} -> {c['predicted_tool']}: {c['count']}")
+    return 0
+
+
+def _cmd_predict_tool(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    try:
+        with _load_cli_catalog(args.catalog) as (catalog, _, _):
+            if args.artifact:
+                model, meta = load_model_artifact(
+                    args.artifact,
+                    expected_catalog_hash=catalog.content_hash(),
+                    expected_artifact_sha256=args.expected_sha256,
+                )
+                pred = model.predict_texts(
+                    [args.text], example_ids=["cli_query"], top_k=args.top_k
+                )[0]
+                payload = {
+                    "query": args.text,
+                    "experiment_id": meta["experiment_id"],
+                    "model_family": meta["model_family"],
+                    "score_kind": pred.score_kind.value,
+                    "calibration_status": "uncalibrated",
+                    "catalog_id": meta["catalog_id"],
+                    "catalog_version": meta["catalog_version"],
+                    "dataset_version": meta["dataset_version"],
+                    "predicted_tool": pred.predicted_tool,
+                    "no_match": pred.no_match,
+                    "candidates": [
+                        {"rank": c.rank, "tool_id": c.tool_id, "score": round(c.score, 6)}
+                        for c in pred.candidates
+                    ],
+                }
+            elif args.keyword:
+                from toolselect.baselines import KeywordToolRouter
+
+                router = KeywordToolRouter(allowed_tools=catalog.tool_ids)
+                pred = router.predict_texts(
+                    [args.text], example_ids=["cli_query"], top_k=args.top_k
+                )[0]
+                payload = {
+                    "query": args.text,
+                    "experiment_id": "keyword_rules",
+                    "model_family": "keyword_rules",
+                    "score_kind": pred.score_kind.value,
+                    "calibration_status": "uncalibrated_heuristic",
+                    "catalog_id": catalog.catalog_id,
+                    "catalog_version": catalog.catalog_version,
+                    "dataset_version": None,
+                    "predicted_tool": pred.predicted_tool,
+                    "no_match": pred.no_match,
+                    "candidates": [
+                        {"rank": c.rank, "tool_id": c.tool_id, "score": round(c.score, 6)}
+                        for c in pred.candidates
+                    ],
+                }
+            else:
+                logger.error("Provide either --artifact <model.joblib> or --keyword.")
+                return 1
+    except (CatalogError, FileNotFoundError, ValueError, ImportError) as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"Query:      {payload['query']}")
+        print(
+            f"Model:      {payload['experiment_id']} ({payload['model_family']}) | "
+            f"{payload['score_kind']} [{payload['calibration_status']}]"
+        )
+        print(f"Predicted:  {payload['predicted_tool'] or '<no_match>'}")
+        for cand in payload["candidates"]:
+            print(f"  #{cand['rank']} {cand['tool_id']:<36} score={cand['score']:.6f}")
+    return 0
+
+
+def _cmd_benchmark_baselines(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    try:
+        with _load_cli_catalog(args.catalog) as (catalog, _, _):
+            if args.artifact:
+                model, meta = load_model_artifact(
+                    args.artifact, expected_catalog_hash=catalog.content_hash()
+                )
+                bench = benchmark_router(
+                    model,
+                    artifact_path=Path(args.artifact),
+                    warmup_runs=args.warmup,
+                    measure_repeats=args.repeats,
+                    top_k=args.top_k,
+                    num_threads=args.threads,
+                )
+                payload = {
+                    "experiment_id": meta["experiment_id"],
+                    "model_family": meta["model_family"],
+                    "benchmark": bench,
+                }
+            elif args.keyword:
+                from toolselect.baselines import KeywordToolRouter
+
+                router = KeywordToolRouter(allowed_tools=catalog.tool_ids)
+                bench = benchmark_router(
+                    router,
+                    warmup_runs=args.warmup,
+                    measure_repeats=args.repeats,
+                    top_k=args.top_k,
+                    num_threads=args.threads,
+                )
+                payload = {
+                    "experiment_id": "keyword_rules",
+                    "model_family": "keyword_rules",
+                    "benchmark": bench,
+                }
+            else:
+                logger.error("Provide either --artifact <model.joblib> or --keyword.")
+                return 1
+    except (CatalogError, FileNotFoundError, ValueError, ImportError) as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        b = payload["benchmark"]
+        lat = b["latency_ms"]
+        mem = b["memory_mib"]
+        print(f"Benchmark: {payload['experiment_id']} ({payload['model_family']})")
+        print(
+            f"Latency:   p50={lat['p50']:.4f}ms p95={lat['p95']:.4f}ms "
+            f"mean={lat['mean']:.4f}ms ({b['throughput_qps']:.1f} qps, {b['measured_calls']} calls)"
+        )
+        print(
+            f"Memory:    rss={mem['rss_after']} MiB peak={mem['peak_wset_or_rss']} MiB "
+            f"({mem['method']})"
+        )
+        if b["cold_load_ms"] is not None:
+            print(
+                f"Artifact:  {b['artifact_bytes']} bytes | cold_load={b['cold_load_ms']:.3f}ms "
+                f"| vocab={b['vocabulary_size']}"
+            )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
         prog="toolselect",
         description=(
             "ToolSelect — CPU-first, trainable tool selection and routing engine "
-            "(Phase 3 pilot dataset & leakage prevention; no trained model yet)."
+            "(Phase 4 classical ML baselines; scores are uncalibrated)."
         ),
     )
     parser.add_argument(
@@ -580,6 +948,69 @@ def build_parser() -> argparse.ArgumentParser:
     split_parser.add_argument("--require-full-coverage", action="store_true")
     split_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     split_parser.set_defaults(handler=_cmd_split_dataset)
+
+    train_parser = subparsers.add_parser(
+        "train-baselines",
+        help="Run leakage-safe group-aware CV classical baseline experiments.",
+    )
+    train_parser.add_argument("--config", default=str(DEFAULT_BASELINE_CONFIG_PATH))
+    train_parser.add_argument("--dataset", default=str(DEFAULT_DATASET_PATH))
+    train_parser.add_argument("--splits", default=str(DEFAULT_SPLIT_OUTPUT_PATH))
+    train_parser.add_argument("--catalog", default=None)
+    train_parser.add_argument("--output-dir", default=str(DEFAULT_EXPERIMENTS_DIR))
+    train_parser.add_argument("--model", action="append", help="Optional model name filter.")
+    train_parser.add_argument("--n-folds", type=int, default=None)
+    train_parser.add_argument("--seed", type=int, default=None)
+    train_parser.add_argument("--threads", type=int, default=None)
+    train_parser.add_argument("--no-save-artifacts", action="store_true")
+    train_parser.add_argument("--skip-benchmark", action="store_true")
+    train_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    train_parser.set_defaults(handler=_cmd_train_baselines)
+
+    eval_parser = subparsers.add_parser(
+        "evaluate-baselines",
+        help="Display detailed metrics, slices, and confusions for one experiment.",
+    )
+    eval_parser.add_argument("--experiment", required=True, help="Path to experiment dir or JSON.")
+    eval_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    eval_parser.set_defaults(handler=_cmd_evaluate_baselines)
+
+    cmp_parser = subparsers.add_parser(
+        "compare-experiments",
+        help="Compare saved baseline experiment manifests side-by-side.",
+    )
+    cmp_parser.add_argument("--experiments-dir", default=str(DEFAULT_EXPERIMENTS_DIR))
+    cmp_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    cmp_parser.set_defaults(handler=_cmd_compare_experiments)
+
+    pred_parser = subparsers.add_parser(
+        "predict-tool",
+        help="Run single-query inference using a trusted artifact or keyword baseline.",
+    )
+    pred_parser.add_argument("text", help="Natural-language user request.")
+    pred_src = pred_parser.add_mutually_exclusive_group(required=True)
+    pred_src.add_argument("--artifact", help="Path to trusted local model.joblib artifact.")
+    pred_src.add_argument("--keyword", action="store_true", help="Use Model 0 keyword router.")
+    pred_parser.add_argument("--catalog", default=None)
+    pred_parser.add_argument("--expected-sha256", default=None)
+    pred_parser.add_argument("--top-k", type=int, default=5)
+    pred_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    pred_parser.set_defaults(handler=_cmd_predict_tool)
+
+    bench_parser = subparsers.add_parser(
+        "benchmark-baselines",
+        help="Measure cold load, warm end-to-end latency, and process RSS memory.",
+    )
+    bench_src = bench_parser.add_mutually_exclusive_group(required=True)
+    bench_src.add_argument("--artifact", help="Path to trusted local model.joblib artifact.")
+    bench_src.add_argument("--keyword", action="store_true", help="Benchmark Model 0.")
+    bench_parser.add_argument("--catalog", default=None)
+    bench_parser.add_argument("--warmup", type=int, default=20)
+    bench_parser.add_argument("--repeats", type=int, default=5)
+    bench_parser.add_argument("--top-k", type=int, default=5)
+    bench_parser.add_argument("--threads", type=int, default=6)
+    bench_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    bench_parser.set_defaults(handler=_cmd_benchmark_baselines)
 
     return parser
 

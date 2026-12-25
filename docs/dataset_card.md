@@ -117,6 +117,8 @@ Enforced by `src/toolselect/dataset.py` (`assert_record_fields_partitioned()`):
   5. **Small test variance:** ~3 supported rows per tool in `pilot_test` yields wide per-tool F1 confidence intervals.
   6. **Schema `anyOf` gap:** `finance.get_payment_status` has `required: []` in catalog v1.0.0; its runtime at-least-one-of (`payment_id` or `invoice_id`) rule is deferred to Phase 11.
   7. **No independent challenge set yet:** Real human-authored out-of-distribution test data is required in Phase 5.
+  8. **Catalog-usage overlap (Phase 4 audit):** 19 exact normalized matches (`train`: 15, `dev`: 2, `pilot_test`: 2) and 48 near matches (`char4 >= 0.50` or `token >= 0.60`: `train`: 27, `dev`: 11, `pilot_test`: 10) exist between `pilot_v0_1.jsonl` and `catalog/tools_v1.json` usage examples. See `docs/baseline_report_phase4.md` and the read-only review queue `data/pilot/review_sample_seed42.json`.
+  9. **Untracked drafting scripts:** The original AI-assisted drafting scratch scripts are not tracked in Git; only the validated JSONL output, hash, and split manifest are reproducible from a clean checkout.
 
 ---
 

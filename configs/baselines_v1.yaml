@@ -1,0 +1,230 @@
+# Phase 4 Classical Baseline Suite Configuration
+# All experiments run sequentially on CPU using 5-fold group-aware CV over
+# train+dev supported records (510 rows). pilot_test (135 rows) stays SEALED.
+
+suite_name: "phase4_pilot_v0_1"
+include_splits:
+  - "train"
+  - "dev"
+sealed_splits:
+  - "pilot_test"
+n_folds: 5
+seed: 42
+num_threads: 6
+top_k: 5
+include_keyword_baseline: true
+
+models:
+  # Model 1: Multinomial Naive Bayes (Count vs TF-IDF, smoothing alpha)
+  - name: "nb_count_a0.2"
+    model_family: "multinomial_nb"
+    vectorizer:
+      kind: "count_word_bigram"
+      word_ngram_max: 2
+      min_df: 1
+      max_df: 0.95
+    alpha: 0.2
+    fit_prior: true
+
+  - name: "nb_count_a0.5"
+    model_family: "multinomial_nb"
+    vectorizer:
+      kind: "count_word_bigram"
+      word_ngram_max: 2
+      min_df: 1
+      max_df: 0.95
+    alpha: 0.5
+    fit_prior: true
+
+  - name: "nb_tfidf_word2_a0.1"
+    model_family: "multinomial_nb"
+    vectorizer:
+      kind: "word_bigram"
+      word_ngram_max: 2
+      min_df: 1
+      max_df: 0.95
+      sublinear_tf: true
+    alpha: 0.1
+    fit_prior: true
+
+  - name: "nb_tfidf_word2_a0.5"
+    model_family: "multinomial_nb"
+    vectorizer:
+      kind: "word_bigram"
+      word_ngram_max: 2
+      min_df: 1
+      max_df: 0.95
+      sublinear_tf: true
+    alpha: 0.5
+    fit_prior: true
+
+  - name: "nb_tfidf_char_a0.1"
+    model_family: "multinomial_nb"
+    vectorizer:
+      kind: "char_wb"
+      char_ngram_min: 3
+      char_ngram_max: 5
+      min_df: 2
+      max_df: 0.95
+      sublinear_tf: true
+    alpha: 0.1
+    fit_prior: true
+
+  # Model 2: Logistic Regression (feature reps + regularization C)
+  - name: "lr_word1_c3"
+    model_family: "logistic_regression"
+    vectorizer:
+      kind: "word_unigram"
+      min_df: 1
+      max_df: 0.95
+      sublinear_tf: true
+    c: 3.0
+    solver: "lbfgs"
+    max_iter: 1000
+    random_state: 42
+
+  - name: "lr_word2_c3"
+    model_family: "logistic_regression"
+    vectorizer:
+      kind: "word_bigram"
+      word_ngram_max: 2
+      min_df: 1
+      max_df: 0.95
+      sublinear_tf: true
+    c: 3.0
+    solver: "lbfgs"
+    max_iter: 1000
+    random_state: 42
+
+  - name: "lr_char_c3"
+    model_family: "logistic_regression"
+    vectorizer:
+      kind: "char_wb"
+      char_ngram_min: 3
+      char_ngram_max: 5
+      min_df: 2
+      max_df: 0.95
+      sublinear_tf: true
+    c: 3.0
+    solver: "lbfgs"
+    max_iter: 1000
+    random_state: 42
+
+  - name: "lr_wordchar_c1"
+    model_family: "logistic_regression"
+    vectorizer:
+      kind: "combined_word_char"
+      word_ngram_max: 2
+      char_ngram_min: 3
+      char_ngram_max: 5
+      min_df: 1
+      max_df: 0.95
+      sublinear_tf: true
+    c: 1.0
+    solver: "lbfgs"
+    max_iter: 1000
+    random_state: 42
+
+  - name: "lr_wordchar_c3"
+    model_family: "logistic_regression"
+    vectorizer:
+      kind: "combined_word_char"
+      word_ngram_max: 2
+      char_ngram_min: 3
+      char_ngram_max: 5
+      min_df: 1
+      max_df: 0.95
+      sublinear_tf: true
+    c: 3.0
+    solver: "lbfgs"
+    max_iter: 1000
+    random_state: 42
+
+  - name: "lr_wordchar_c10_bal"
+    model_family: "logistic_regression"
+    vectorizer:
+      kind: "combined_word_char"
+      word_ngram_max: 2
+      char_ngram_min: 3
+      char_ngram_max: 5
+      min_df: 1
+      max_df: 0.95
+      sublinear_tf: true
+    c: 10.0
+    class_weight: "balanced"
+    solver: "lbfgs"
+    max_iter: 1000
+    random_state: 42
+
+  # Model 3: LinearSVC (hinge vs squared_hinge, feature reps, C)
+  - name: "svm_word2_c1"
+    model_family: "linear_svc"
+    vectorizer:
+      kind: "word_bigram"
+      word_ngram_max: 2
+      min_df: 1
+      max_df: 0.95
+      sublinear_tf: true
+    c: 1.0
+    loss: "squared_hinge"
+    max_iter: 2000
+    random_state: 42
+
+  - name: "svm_char_c0.5"
+    model_family: "linear_svc"
+    vectorizer:
+      kind: "char_wb"
+      char_ngram_min: 3
+      char_ngram_max: 5
+      min_df: 2
+      max_df: 0.95
+      sublinear_tf: true
+    c: 0.5
+    loss: "squared_hinge"
+    max_iter: 2000
+    random_state: 42
+
+  - name: "svm_wordchar_c0.3"
+    model_family: "linear_svc"
+    vectorizer:
+      kind: "combined_word_char"
+      word_ngram_max: 2
+      char_ngram_min: 3
+      char_ngram_max: 5
+      min_df: 1
+      max_df: 0.95
+      sublinear_tf: true
+    c: 0.3
+    loss: "squared_hinge"
+    max_iter: 2000
+    random_state: 42
+
+  - name: "svm_wordchar_c1"
+    model_family: "linear_svc"
+    vectorizer:
+      kind: "combined_word_char"
+      word_ngram_max: 2
+      char_ngram_min: 3
+      char_ngram_max: 5
+      min_df: 1
+      max_df: 0.95
+      sublinear_tf: true
+    c: 1.0
+    loss: "squared_hinge"
+    max_iter: 2000
+    random_state: 42
+
+  - name: "svm_wordchar_c1_hinge"
+    model_family: "linear_svc"
+    vectorizer:
+      kind: "combined_word_char"
+      word_ngram_max: 2
+      char_ngram_min: 3
+      char_ngram_max: 5
+      min_df: 1
+      max_df: 0.95
+      sublinear_tf: true
+    c: 1.0
+    loss: "hinge"
+    max_iter: 3000
+    random_state: 42

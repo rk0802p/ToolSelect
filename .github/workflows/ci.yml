@@ -28,7 +28,7 @@ jobs:
         run: uv python install 3.11
 
       - name: Install locked dependencies
-        run: uv sync --locked
+        run: uv sync --locked --extra classical
 
       - name: Run Ruff lint check
         run: uv run ruff check .
@@ -47,3 +47,4 @@ jobs:
           uv run python -m toolselect validate-dataset --dataset data/pilot/pilot_v0_1.jsonl --require-all-tools
           uv run python -m toolselect audit-dataset --dataset data/pilot/pilot_v0_1.jsonl
           uv run python -m toolselect split-dataset --dataset data/pilot/pilot_v0_1.jsonl --output data/pilot/splits/pilot_v0_1_seed42.json --verify-only --require-full-coverage
+          uv run python -m toolselect predict-tool "Find all overdue invoices for Acme" --keyword

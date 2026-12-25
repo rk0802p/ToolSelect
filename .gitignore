@@ -46,6 +46,7 @@ Desktop.ini
 # Generated ML artifacts, model weights, checkpoints, and bulky caches
 # (Keep future small versioned configs, manifests, and summary metadata trackable)
 /artifacts/models/
+/artifacts/experiments/
 /artifacts/checkpoints/
 /artifacts/onnx/
 /artifacts/embeddings/
@@ -53,6 +54,7 @@ Desktop.ini
 /models/
 /checkpoints/
 /cache/
+*.joblib
 *.pt
 *.pth
 *.safetensors

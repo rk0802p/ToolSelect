@@ -1,9 +1,9 @@
-# ToolSelect base project configuration (Phase 3 pilot dataset foundation)
+# ToolSelect base project configuration (Phase 4 classical baselines)
 # Paths are relative to the repository root (no machine-specific absolute paths).
 
 project:
   name: "ToolSelect"
-  stage: "phase-3-pilot-dataset"
+  stage: "phase-4-classical-baselines"
   description: "CPU-first, trainable tool selection and routing engine for AI agents"
 
 paths:

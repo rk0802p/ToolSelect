@@ -318,7 +318,7 @@ These are **application-level invariants**, not claims that an ML model guarante
 | 1 | Repository, Python 3.11 + `uv` foundation, minimal package, CLI, tests, lint, CI, docs, private study logs | Complete (local + wheel verified) |
 | 2 | Versioned 30-tool catalog, schemas, risk/permission metadata, labeling guidelines | Complete (`catalog/tools_v1.json`, `docs/annotation_guidelines.md`) |
 | 3 | Validated pilot dataset (~500–1,000 labeled examples) and group-aware splits | Complete (`data/pilot/pilot_v0_1.jsonl`, `docs/dataset_card.md`) |
-| 4 | Keyword, TF-IDF + Naive Bayes, Logistic Regression, Linear SVM fair baselines | Not started |
+| 4 | Keyword, TF-IDF + Naive Bayes, Logistic Regression, Linear SVM fair baselines | Complete (`docs/baseline_report_phase4.md`, provisional synthetic pilot) |
 | 5 | Expanded reviewed dataset (~8,400 proposed examples), hard negatives, anti-leakage checks, isolated test set, dataset card | Not started |
 | 6 | Frozen MiniLM semantic embeddings, cached float32 features, encoder reproducibility | Not started |
 | 7 | Dense-feature classifiers and trainable PyTorch MLP with reproducible experiments | Not started |
