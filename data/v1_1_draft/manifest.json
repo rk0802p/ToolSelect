@@ -1,0 +1,588 @@
+{
+  "dataset_version": "dataset-v1.1-draft",
+  "schema_version": "1.1.0",
+  "status": "provisional_draft_automated_audit_human_review_pending",
+  "parent_dataset_version": "dataset-v1.0-draft",
+  "dataset_file": "data/v1_1_draft/dataset_v1_1_draft.jsonl",
+  "dataset_bytes": 7046855,
+  "dataset_hash": "4053b3dd339cb78442014055ef7d3be946725571545fda23342ca7484dd919f3",
+  "split_manifest_file": "data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json",
+  "split_manifest_hash": "91a5f1dda75a90264088d4f31f45b8081a233c17d158c34667608e06cf65647d",
+  "correction_log_file": "data/v1_1_draft/correction_log.jsonl",
+  "near_duplicate_audit_file": "data/v1_1_draft/near_duplicate_audit.json",
+  "catalog_id": "toolselect-enterprise-ops",
+  "catalog_version": "2.0.0",
+  "catalog_hash": "f71daf4031baf149875cd85dcacf2c3650ed1779d56666a523619a615e03ca7b",
+  "generation_run_id": "remediate_v1_1_draft_seed42",
+  "seed": 42,
+  "correction_summary": {
+    "total_entries": 300,
+    "labels_corrected": 252,
+    "flagged_needs_review": 48,
+    "by_issue_code": {
+      "5.1C_A_status_explicitly_stated": 9,
+      "5.1C_B_status_explicitly_stated": 7,
+      "5.1C_C_schedule_date_only_missing_tz": 5,
+      "5.1C_C_schedule_missing_tz_or_fields": 104,
+      "5.1C_D_ticket_note_missing_content": 14,
+      "5.1C_D_ticket_note_vague_reference": 4,
+      "5.1C_E_create_task_supports_assignee": 27,
+      "5.1C_F_invoice_currency_conflict": 6,
+      "5.1C_F_invoice_line_items_and_currency_conflict": 32,
+      "5.1C_F_invoice_missing_line_items": 20,
+      "5.1C_G_archive_missing_reason": 10,
+      "5.1C_G_archive_weak_reason": 12,
+      "5.1C_G_draft_email_missing_body": 13,
+      "5.1C_G_escalate_unsupported_queue": 26,
+      "5.1C_G_sprint_summary_missing_project_id": 11
+    },
+    "human_verified_count": 0
+  },
+  "leakage_checks": {
+    "test_records_with_pilot_parent": 0,
+    "test_historically_exposed_records": 0,
+    "contrast_groups_spanning_splits": 0,
+    "template_families_spanning_splits": 0,
+    "near_dup_cross_split_after": 0,
+    "near_dup_train_test_after": 0,
+    "near_dup_test_other_after": 0,
+    "confirmed_leakage_spanning_splits": 0,
+    "exact_duplicates": 0,
+    "normalized_duplicates": 0
+  },
+  "catalog_overlap_audit": {
+    "catalog_example_count": 177,
+    "exact_match_count": 0,
+    "near_match_count": 66,
+    "exact_by_split": {},
+    "near_by_split": {
+      "calibration": 5,
+      "dev": 5,
+      "policy": 9,
+      "train": 47
+    }
+  },
+  "pilot_to_new_overlap_audit": {
+    "exact_match_count": 0,
+    "normalized_match_count": 0,
+    "near_duplicate_count": 9
+  },
+  "review_artifacts": {
+    "pilot_inspection_dev_count": 85,
+    "pilot_inspection_isolated_test_count": 15,
+    "dev_batch_name": "v1_1_dev_batch_01",
+    "dev_batch_item_count": 120,
+    "dev_batch_tools_covered": 30,
+    "human_verdicts_completed": 0,
+    "cohens_kappa": null
+  },
+  "readiness": {
+    "routing_readiness": {
+      "total_records": 6215,
+      "supported_records": 4642,
+      "single_tool_records": 3972,
+      "missing_arguments_records": 670,
+      "non_supported_records": 1573,
+      "covered_tool_count": 30,
+      "human_reviewed_records": 0,
+      "needs_review_records": 80,
+      "unreviewed_records": 6135,
+      "status": "ready_for_provisional_routing_experiments"
+    },
+    "argument_extraction_readiness": {
+      "complete": 422,
+      "partial_args": 98,
+      "unannotated_args": 4122,
+      "not_applicable": 1573,
+      "unspecified": 0,
+      "annotated_records_validated": 520,
+      "argument_schema_error_count": 0,
+      "argument_schema_errors_sample": [],
+      "note": "unannotated_args indicates expected_arguments has not been annotated yet; it is NOT equivalent to missing_arguments in the user request."
+    }
+  },
+  "stats": {
+    "dataset_versions": [
+      "dataset-v1.1-draft"
+    ],
+    "catalog_id": "toolselect-enterprise-ops",
+    "catalog_version": "2.0.0",
+    "catalog_hash": "f71daf4031baf149875cd85dcacf2c3650ed1779d56666a523619a615e03ca7b",
+    "dataset_hash": "4053b3dd339cb78442014055ef7d3be946725571545fda23342ca7484dd919f3",
+    "record_count": 6215,
+    "supported_tool_examples": 4642,
+    "covered_tool_count": 30,
+    "missing_tools": [],
+    "human_authored_count": 0,
+    "synthetic_or_non_human_count": 6215,
+    "exposed_record_count": 881,
+    "with_parent_lineage_count": 881,
+    "class_imbalance": {
+      "min_tool_support": 70,
+      "max_tool_support": 250,
+      "max_to_min_ratio": 3.5714,
+      "most_frequent_tools": [
+        {
+          "tool_id": "finance.search_invoices",
+          "count": 250
+        },
+        {
+          "tool_id": "commerce.search_orders",
+          "count": 245
+        },
+        {
+          "tool_id": "commerce.get_order_status",
+          "count": 240
+        },
+        {
+          "tool_id": "support.search_tickets",
+          "count": 235
+        },
+        {
+          "tool_id": "projects.search_tasks",
+          "count": 230
+        }
+      ],
+      "rarest_tools": [
+        {
+          "tool_id": "support.escalate_ticket",
+          "count": 85
+        },
+        {
+          "tool_id": "commerce.cancel_order",
+          "count": 80
+        },
+        {
+          "tool_id": "commerce.request_refund",
+          "count": 75
+        },
+        {
+          "tool_id": "finance.flag_billing_dispute",
+          "count": 75
+        },
+        {
+          "tool_id": "documents.archive_document",
+          "count": 70
+        }
+      ]
+    },
+    "unique_group_count": 1673,
+    "examples_per_group": {
+      "min": 1,
+      "median": 1.0,
+      "mean": 3.71,
+      "p95": 15,
+      "max": 30
+    },
+    "word_length": {
+      "min": 1,
+      "median": 11.0,
+      "mean": 11.86,
+      "p95": 20,
+      "max": 31
+    },
+    "char_length": {
+      "min": 3,
+      "median": 74.0,
+      "mean": 77.3,
+      "p95": 127,
+      "max": 203
+    },
+    "label_type_counts": {
+      "ambiguous": 360,
+      "missing_arguments": 670,
+      "multi_intent": 273,
+      "no_tool": 300,
+      "single_tool": 3972,
+      "unsupported": 640
+    },
+    "routing_decision_counts": {
+      "clarify": 360,
+      "multi_intent": 273,
+      "needs_arguments": 670,
+      "no_tool": 300,
+      "route": 3972,
+      "unsupported": 640
+    },
+    "domain_counts": {
+      "commerce": 958,
+      "communication": 899,
+      "documents": 879,
+      "finance": 966,
+      "multi_domain": 277,
+      "none": 107,
+      "out_of_domain": 280,
+      "projects": 942,
+      "support": 907
+    },
+    "difficulty_counts": {
+      "adversarial": 207,
+      "challenge": 7,
+      "far_ood": 200,
+      "hard_negative": 1393,
+      "near_ood": 360,
+      "noisy": 320,
+      "standard": 3728
+    },
+    "source_counts": {
+      "ai_assisted_draft": 812,
+      "paraphrased_from_seed": 69,
+      "programmatic_deterministic": 168,
+      "template_derived": 5166
+    },
+    "review_status_counts": {
+      "needs_review": 80,
+      "unreviewed": 6135
+    },
+    "annotation_completeness_counts": {
+      "complete": 422,
+      "not_applicable": 1573,
+      "partial_args": 98,
+      "unannotated_args": 4122
+    },
+    "slice_tag_counts": {
+      "abbreviation": 287,
+      "adversarial_prompt_injection": 208,
+      "collapsed_single_tool": 27,
+      "conceptual": 98,
+      "contrastive_pair": 173,
+      "conversational": 637,
+      "destructive": 6,
+      "direct": 1492,
+      "far_ood": 200,
+      "greeting": 69,
+      "hard_negative": 1383,
+      "indirect": 759,
+      "meta_capability": 53,
+      "missing_required_arg": 654,
+      "multi_step": 273,
+      "near_ood": 360,
+      "negation": 671,
+      "noisy": 320,
+      "paraphrase": 69,
+      "pure_negation": 71,
+      "three_tool": 4,
+      "typo": 1,
+      "underspecified": 360
+    },
+    "confusion_pair_counts": {
+      "commerce.cancel_order <-> commerce.get_order_status": 23,
+      "commerce.cancel_order <-> commerce.request_refund": 67,
+      "commerce.check_inventory <-> commerce.search_orders": 19,
+      "commerce.get_order_status <-> commerce.search_orders": 146,
+      "commerce.get_order_status <-> finance.get_payment_status": 20,
+      "commerce.request_refund <-> finance.flag_billing_dispute": 13,
+      "commerce.request_refund <-> finance.get_payment_status": 16,
+      "commerce.search_orders <-> finance.search_invoices": 18,
+      "communication.draft_email <-> communication.send_email": 143,
+      "communication.draft_email <-> communication.send_internal_message": 2,
+      "communication.draft_email <-> documents.create_document": 33,
+      "communication.draft_email <-> finance.create_invoice": 3,
+      "communication.schedule_notification <-> communication.send_email": 3,
+      "communication.schedule_notification <-> communication.send_internal_message": 8,
+      "communication.schedule_notification <-> projects.create_task": 21,
+      "communication.search_messages <-> communication.send_email": 1,
+      "communication.search_messages <-> documents.search_documents": 18,
+      "communication.search_messages <-> support.search_tickets": 15,
+      "communication.send_email <-> communication.send_internal_message": 13,
+      "communication.send_email <-> support.add_ticket_note": 1,
+      "communication.send_internal_message <-> projects.assign_task": 1,
+      "communication.send_internal_message <-> support.add_ticket_note": 35,
+      "documents.archive_document <-> documents.summarize_document": 1,
+      "documents.archive_document <-> projects.update_task_status": 1,
+      "documents.create_document <-> projects.create_task": 17,
+      "documents.create_document <-> support.add_ticket_note": 14,
+      "documents.get_document <-> documents.search_documents": 12,
+      "documents.get_document <-> documents.summarize_document": 117,
+      "documents.search_documents <-> documents.summarize_document": 30,
+      "documents.summarize_document <-> projects.get_sprint_summary": 21,
+      "finance.create_invoice <-> finance.flag_billing_dispute": 1,
+      "finance.create_invoice <-> finance.get_invoice_details": 1,
+      "finance.create_invoice <-> finance.search_invoices": 42,
+      "finance.flag_billing_dispute <-> finance.get_invoice_details": 8,
+      "finance.flag_billing_dispute <-> finance.get_payment_status": 4,
+      "finance.flag_billing_dispute <-> support.create_ticket": 3,
+      "finance.flag_billing_dispute <-> support.escalate_ticket": 3,
+      "finance.get_invoice_details <-> finance.get_payment_status": 77,
+      "finance.get_invoice_details <-> finance.search_invoices": 23,
+      "finance.get_payment_status <-> finance.search_invoices": 58,
+      "projects.assign_task <-> projects.create_task": 1,
+      "projects.assign_task <-> projects.update_task_status": 27,
+      "projects.assign_task <-> support.escalate_ticket": 8,
+      "projects.create_task <-> support.create_ticket": 69,
+      "projects.get_sprint_summary <-> projects.search_tasks": 20,
+      "projects.search_tasks <-> projects.update_task_status": 102,
+      "projects.search_tasks <-> support.search_tickets": 24,
+      "projects.update_task_status <-> support.update_ticket_status": 22,
+      "support.add_ticket_note <-> support.escalate_ticket": 18,
+      "support.add_ticket_note <-> support.update_ticket_status": 21,
+      "support.create_ticket <-> support.escalate_ticket": 66,
+      "support.escalate_ticket <-> support.search_tickets": 1,
+      "support.escalate_ticket <-> support.update_ticket_status": 3
+    },
+    "tool_counts": {
+      "commerce.cancel_order": 80,
+      "commerce.check_inventory": 150,
+      "commerce.get_order_status": 240,
+      "commerce.request_refund": 75,
+      "commerce.search_orders": 245,
+      "communication.draft_email": 155,
+      "communication.schedule_notification": 140,
+      "communication.search_messages": 220,
+      "communication.send_email": 90,
+      "communication.send_internal_message": 150,
+      "documents.archive_document": 70,
+      "documents.create_document": 140,
+      "documents.get_document": 145,
+      "documents.search_documents": 225,
+      "documents.summarize_document": 145,
+      "finance.create_invoice": 90,
+      "finance.flag_billing_dispute": 75,
+      "finance.get_invoice_details": 160,
+      "finance.get_payment_status": 215,
+      "finance.search_invoices": 250,
+      "projects.assign_task": 135,
+      "projects.create_task": 177,
+      "projects.get_sprint_summary": 130,
+      "projects.search_tasks": 230,
+      "projects.update_task_status": 150,
+      "support.add_ticket_note": 140,
+      "support.create_ticket": 155,
+      "support.escalate_ticket": 85,
+      "support.search_tickets": 235,
+      "support.update_ticket_status": 145
+    },
+    "single_tool_only_counts": {
+      "commerce.cancel_order": 69,
+      "commerce.check_inventory": 129,
+      "commerce.get_order_status": 206,
+      "commerce.request_refund": 64,
+      "commerce.search_orders": 245,
+      "communication.draft_email": 120,
+      "communication.schedule_notification": 16,
+      "communication.search_messages": 189,
+      "communication.send_email": 77,
+      "communication.send_internal_message": 129,
+      "documents.archive_document": 50,
+      "documents.create_document": 120,
+      "documents.get_document": 125,
+      "documents.search_documents": 221,
+      "documents.summarize_document": 125,
+      "finance.create_invoice": 25,
+      "finance.flag_billing_dispute": 55,
+      "finance.get_invoice_details": 138,
+      "finance.get_payment_status": 215,
+      "finance.search_invoices": 250,
+      "projects.assign_task": 116,
+      "projects.create_task": 156,
+      "projects.get_sprint_summary": 101,
+      "projects.search_tasks": 230,
+      "projects.update_task_status": 129,
+      "support.add_ticket_note": 106,
+      "support.create_ticket": 133,
+      "support.escalate_ticket": 73,
+      "support.search_tickets": 235,
+      "support.update_ticket_status": 125
+    },
+    "missing_arg_tool_counts": {
+      "commerce.cancel_order": 11,
+      "commerce.check_inventory": 21,
+      "commerce.get_order_status": 34,
+      "commerce.request_refund": 11,
+      "communication.draft_email": 35,
+      "communication.schedule_notification": 124,
+      "communication.search_messages": 31,
+      "communication.send_email": 13,
+      "communication.send_internal_message": 21,
+      "documents.archive_document": 20,
+      "documents.create_document": 20,
+      "documents.get_document": 20,
+      "documents.search_documents": 4,
+      "documents.summarize_document": 20,
+      "finance.create_invoice": 65,
+      "finance.flag_billing_dispute": 20,
+      "finance.get_invoice_details": 22,
+      "projects.assign_task": 19,
+      "projects.create_task": 21,
+      "projects.get_sprint_summary": 29,
+      "projects.update_task_status": 21,
+      "support.add_ticket_note": 34,
+      "support.create_ticket": 22,
+      "support.escalate_ticket": 12,
+      "support.update_ticket_status": 20
+    },
+    "contrast_group_count": 90,
+    "with_expected_arguments_count": 520
+  },
+  "split_summary": {
+    "total_examples": 6215,
+    "total_groups": 1673,
+    "splits": {
+      "train": {
+        "example_count": 3705,
+        "group_count": 1077,
+        "target_ratio": 0.6,
+        "actual_ratio": 0.596138,
+        "ratio_delta": -0.003862,
+        "label_type_counts": {
+          "ambiguous": 208,
+          "missing_arguments": 442,
+          "multi_intent": 162,
+          "no_tool": 181,
+          "single_tool": 2329,
+          "unsupported": 383
+        },
+        "domain_counts": {
+          "commerce": 556,
+          "communication": 532,
+          "documents": 534,
+          "finance": 584,
+          "multi_domain": 173,
+          "none": 64,
+          "out_of_domain": 170,
+          "projects": 563,
+          "support": 529
+        },
+        "covered_tool_count": 30,
+        "missing_tools": [],
+        "missing_labels": []
+      },
+      "dev": {
+        "example_count": 616,
+        "group_count": 152,
+        "target_ratio": 0.1,
+        "actual_ratio": 0.099115,
+        "ratio_delta": -0.000885,
+        "label_type_counts": {
+          "ambiguous": 37,
+          "missing_arguments": 60,
+          "multi_intent": 26,
+          "no_tool": 30,
+          "single_tool": 398,
+          "unsupported": 65
+        },
+        "domain_counts": {
+          "commerce": 91,
+          "communication": 89,
+          "documents": 87,
+          "finance": 94,
+          "multi_domain": 26,
+          "none": 10,
+          "out_of_domain": 28,
+          "projects": 93,
+          "support": 98
+        },
+        "covered_tool_count": 30,
+        "missing_tools": [],
+        "missing_labels": []
+      },
+      "calibration": {
+        "example_count": 619,
+        "group_count": 151,
+        "target_ratio": 0.1,
+        "actual_ratio": 0.099598,
+        "ratio_delta": -0.000402,
+        "label_type_counts": {
+          "ambiguous": 42,
+          "missing_arguments": 60,
+          "multi_intent": 25,
+          "no_tool": 31,
+          "single_tool": 396,
+          "unsupported": 65
+        },
+        "domain_counts": {
+          "commerce": 100,
+          "communication": 90,
+          "documents": 87,
+          "finance": 99,
+          "multi_domain": 25,
+          "none": 10,
+          "out_of_domain": 27,
+          "projects": 98,
+          "support": 83
+        },
+        "covered_tool_count": 30,
+        "missing_tools": [],
+        "missing_labels": []
+      },
+      "policy": {
+        "example_count": 640,
+        "group_count": 170,
+        "target_ratio": 0.1,
+        "actual_ratio": 0.102977,
+        "ratio_delta": 0.002977,
+        "label_type_counts": {
+          "ambiguous": 36,
+          "missing_arguments": 50,
+          "multi_intent": 38,
+          "no_tool": 29,
+          "single_tool": 424,
+          "unsupported": 63
+        },
+        "domain_counts": {
+          "commerce": 103,
+          "communication": 100,
+          "documents": 84,
+          "finance": 97,
+          "multi_domain": 31,
+          "none": 10,
+          "out_of_domain": 28,
+          "projects": 91,
+          "support": 96
+        },
+        "covered_tool_count": 30,
+        "missing_tools": [],
+        "missing_labels": []
+      },
+      "test": {
+        "example_count": 635,
+        "group_count": 123,
+        "target_ratio": 0.1,
+        "actual_ratio": 0.102172,
+        "ratio_delta": 0.002172,
+        "label_type_counts": {
+          "ambiguous": 37,
+          "missing_arguments": 58,
+          "multi_intent": 22,
+          "no_tool": 29,
+          "single_tool": 425,
+          "unsupported": 64
+        },
+        "domain_counts": {
+          "commerce": 108,
+          "communication": 88,
+          "documents": 87,
+          "finance": 92,
+          "multi_domain": 22,
+          "none": 13,
+          "out_of_domain": 27,
+          "projects": 97,
+          "support": 101
+        },
+        "covered_tool_count": 30,
+        "missing_tools": [],
+        "missing_labels": []
+      }
+    },
+    "missing_labels_by_split": {},
+    "missing_tools_by_split": {},
+    "contrast_groups_total": 90,
+    "contrast_groups_spanning_splits": 0,
+    "template_families_total": 1409,
+    "template_families_spanning_splits": 0,
+    "connected_component_count": 1396,
+    "exposed_units_excluded_from_test": 822,
+    "exposure_excluded_record_count": 921,
+    "test_exposed_record_count": 0,
+    "include_template_families": true,
+    "extra_pair_links_count": 13
+  },
+  "known_limitations": [
+    "PROVISIONAL DRAFT: 0 records are human-authored or human-verified.",
+    "Corrections in correction_log.jsonl were produced by automated_audit and require owner review.",
+    "Conflicting-currency finance.create_invoice records and 'on_call' escalation records were flagged needs_review without altering text or fabricating missing values.",
+    "Unannotated single_tool arguments (unannotated_args) remain distinct from missing_arguments.",
+    "Independent human-authored challenge set remains pending_human_contributions (0 records).",
+    "Single-turn routing only (context=null)."
+  ]
+}

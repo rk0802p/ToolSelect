@@ -466,12 +466,16 @@ def build_group_components(
     *,
     include_contrast_groups: bool = True,
     include_parent_lineage: bool = True,
+    include_template_families: bool = False,
+    extra_pair_links: Sequence[tuple[str, str]] | None = None,
 ) -> dict[str, str]:
     """Build deterministic connected-component IDs via union-find.
 
     Any records sharing a ``group_id``, ``contrast_group_id`` (when enabled),
-    or ``parent_example_id`` lineage link (when enabled) are assigned to the
-    exact same atomic component ID so splitting never breaks related families.
+    ``parent_example_id`` lineage link (when enabled), ``template_family_id``
+    (when enabled), or confirmed paraphrase/near-duplicate pair in
+    ``extra_pair_links`` are assigned to the exact same atomic component ID so
+    splitting never breaks related families.
 
     Returns a mapping ``{example_id: component_id}``.
     """
@@ -499,6 +503,7 @@ def build_group_components(
 
     by_group: dict[str, str] = {}
     by_contrast: dict[str, str] = {}
+    by_template: dict[str, str] = {}
     for rec in ordered:
         first_g = by_group.get(rec.group_id)
         if first_g is None:
@@ -513,12 +518,24 @@ def build_group_components(
             else:
                 _union(first_c, rec.example_id)
 
+        if include_template_families and rec.template_family_id is not None:
+            first_t = by_template.get(rec.template_family_id)
+            if first_t is None:
+                by_template[rec.template_family_id] = rec.example_id
+            else:
+                _union(first_t, rec.example_id)
+
         if (
             include_parent_lineage
             and rec.parent_example_id is not None
             and rec.parent_example_id in by_id
         ):
             _union(rec.parent_example_id, rec.example_id)
+
+    if extra_pair_links:
+        for id_a, id_b in extra_pair_links:
+            if id_a in by_id and id_b in by_id:
+                _union(id_a, id_b)
 
     roots: dict[str, list[str]] = defaultdict(list)
     for rec in ordered:

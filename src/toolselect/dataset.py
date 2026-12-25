@@ -25,11 +25,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from toolselect.catalog import (
     AvailabilityStatus,
-    JsonSchemaType,
-    ParameterSchema,
     ToolCatalog,
     ToolDefinition,
-    _is_value_compatible_with_type,
+    validate_arguments_against_schema,
 )
 
 SUPPORTED_DATASET_SCHEMA_VERSIONS: Final[tuple[str, ...]] = ("1.0.0", "1.1.0")
@@ -190,86 +188,24 @@ def _canonical_json_str(payload: Any) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def _validate_arg_value(
-    value: Any,
-    schema: ParameterSchema,
-    *,
-    path: str,
-    allow_null: bool,
-) -> list[str]:
-    """Validate an argument value against a canonical ParameterSchema."""
-    if value is None:
-        if allow_null:
-            return []
-        return [f"argument {path!r} must not be null"]
-
-    if not _is_value_compatible_with_type(value, schema.type):
-        return [
-            f"argument {path!r} expected JSON type {schema.type.value!r}, "
-            f"got {type(value).__name__} ({value!r})"
-        ]
-
-    errors: list[str] = []
-    if schema.enum is not None:
-        encoded = _canonical_json_str(value)
-        if not any(_canonical_json_str(option) == encoded for option in schema.enum):
-            errors.append(
-                f"argument {path!r} value {value!r} is not in allowed enum {list(schema.enum)}"
-            )
-
-    if schema.type is JsonSchemaType.ARRAY and schema.items is not None:
-        for idx, item in enumerate(value):
-            errors.extend(
-                _validate_arg_value(item, schema.items, path=f"{path}[{idx}]", allow_null=False)
-            )
-
-    if schema.type is JsonSchemaType.OBJECT and schema.properties is not None:
-        for key, item in value.items():
-            if key not in schema.properties:
-                if schema.additional_properties is False:
-                    errors.append(f"argument {path!r} has unknown nested property {key!r}")
-                continue
-            errors.extend(
-                _validate_arg_value(
-                    item, schema.properties[key], path=f"{path}.{key}", allow_null=False
-                )
-            )
-    return errors
-
-
 def _validate_expected_arguments_against_tool(
     tool: ToolDefinition,
     expected_arguments: dict[str, Any] | None,
     missing_arguments: tuple[str, ...],
+    *,
+    label_type: LabelType | None = None,
 ) -> list[str]:
     if expected_arguments is None:
         return []
-    errors: list[str] = []
-    props = tool.input_schema.properties
-    missing_set = set(missing_arguments)
-    for key, value in expected_arguments.items():
-        if key not in props:
-            errors.append(
-                f"expected_arguments.{key}: unknown argument for tool {tool.tool_id!r} "
-                f"(valid: {sorted(props)})"
-            )
-            continue
-        if key in missing_set and value is not None:
-            errors.append(
-                f"expected_arguments.{key}: field is listed in missing_arguments "
-                "so its value must be null or omitted"
-            )
-            continue
-        allow_null = key in missing_set
-        errors.extend(
-            _validate_arg_value(
-                value,
-                props[key],
-                path=f"expected_arguments.{key}",
-                allow_null=allow_null,
-            )
-        )
-    return errors
+    is_single_complete = label_type is LabelType.SINGLE_TOOL
+    return validate_arguments_against_schema(
+        tool,
+        expected_arguments,
+        missing_arguments=missing_arguments,
+        require_all_required=is_single_complete,
+        enforce_any_of=is_single_complete,
+        path_prefix="expected_arguments",
+    )
 
 
 class DatasetRecord(BaseModel):
@@ -825,7 +761,10 @@ def validate_dataset_records(
                         f"{tool.tool_id!r} (required={sorted(req_set)})."
                     )
             for arg_err in _validate_expected_arguments_against_tool(
-                tool, rec.expected_arguments, rec.missing_arguments
+                tool,
+                rec.expected_arguments,
+                rec.missing_arguments,
+                label_type=rec.label_type,
             ):
                 errors.append(f"{rid}: {arg_err}")
 
@@ -999,6 +938,86 @@ def compute_dataset_stats(
         "with_expected_arguments_count": sum(
             1 for r in records if r.expected_arguments is not None
         ),
+    }
+
+
+def compute_readiness_summary(
+    records: list[DatasetRecord] | tuple[DatasetRecord, ...],
+    catalog: ToolCatalog,
+) -> dict[str, Any]:
+    """Report routing readiness and argument-extraction readiness separately.
+
+    Never treats unannotated ``single_tool`` rows as ``missing_arguments``.
+    """
+    total = len(records)
+    supported = [
+        r for r in records if r.label_type in (LabelType.SINGLE_TOOL, LabelType.MISSING_ARGUMENTS)
+    ]
+    single_tool = [r for r in records if r.label_type is LabelType.SINGLE_TOOL]
+    missing_arg = [r for r in records if r.label_type is LabelType.MISSING_ARGUMENTS]
+
+    comp_counts = Counter(
+        r.annotation_completeness.value if r.annotation_completeness is not None else "unspecified"
+        for r in records
+    )
+    arg_validation_errors: list[str] = []
+    validated_arg_records = 0
+    for rec in supported:
+        if rec.expected_arguments is None or rec.target_tool is None:
+            continue
+        tool = catalog.find_tool(rec.target_tool)
+        if tool is None:
+            continue
+        validated_arg_records += 1
+        for err in _validate_expected_arguments_against_tool(
+            tool,
+            rec.expected_arguments,
+            rec.missing_arguments,
+            label_type=rec.label_type,
+        ):
+            arg_validation_errors.append(f"{rec.example_id}: {err}")
+
+    covered_tools = {r.target_tool for r in supported if r.target_tool is not None}
+    human_reviewed = sum(
+        1
+        for r in records
+        if r.review_status in (ReviewStatus.ACCEPTED, ReviewStatus.APPROVED, ReviewStatus.CORRECTED)
+    )
+    return {
+        "routing_readiness": {
+            "total_records": total,
+            "supported_records": len(supported),
+            "single_tool_records": len(single_tool),
+            "missing_arguments_records": len(missing_arg),
+            "non_supported_records": total - len(supported),
+            "covered_tool_count": len(covered_tools),
+            "human_reviewed_records": human_reviewed,
+            "needs_review_records": sum(
+                1 for r in records if r.review_status is ReviewStatus.NEEDS_REVIEW
+            ),
+            "unreviewed_records": sum(
+                1 for r in records if r.review_status is ReviewStatus.UNREVIEWED
+            ),
+            "status": (
+                "ready_for_provisional_routing_experiments"
+                if len(covered_tools) == len(catalog.tools)
+                else "incomplete_tool_coverage"
+            ),
+        },
+        "argument_extraction_readiness": {
+            "complete": comp_counts.get(AnnotationCompleteness.COMPLETE.value, 0),
+            "partial_args": comp_counts.get(AnnotationCompleteness.PARTIAL_ARGS.value, 0),
+            "unannotated_args": comp_counts.get(AnnotationCompleteness.UNANNOTATED_ARGS.value, 0),
+            "not_applicable": comp_counts.get(AnnotationCompleteness.NOT_APPLICABLE.value, 0),
+            "unspecified": comp_counts.get("unspecified", 0),
+            "annotated_records_validated": validated_arg_records,
+            "argument_schema_error_count": len(arg_validation_errors),
+            "argument_schema_errors_sample": arg_validation_errors[:25],
+            "note": (
+                "unannotated_args indicates expected_arguments has not been annotated yet; "
+                "it is NOT equivalent to missing_arguments in the user request."
+            ),
+        },
     }
 
 

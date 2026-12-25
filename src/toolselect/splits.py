@@ -32,7 +32,68 @@ from toolselect.dedup import build_group_components, exact_text_key, normalize_t
 SUPPORTED_SPLIT_MANIFEST_VERSION: Final[str] = "1.0.0"
 SPLIT_ALGORITHM_NAME: Final[str] = "greedy_stratified_group_assignment_v1"
 FIVE_WAY_SPLIT_ALGORITHM_NAME: Final[str] = "greedy_stratified_component_5way_v1"
+FIVE_WAY_SPLIT_V2_ALGORITHM_NAME: Final[str] = "greedy_stratified_component_5way_v2"
 KFOLD_ALGORITHM_NAME: Final[str] = "greedy_stratified_group_kfold_v1"
+
+HISTORICAL_EXPOSURE_MARKERS: Final[tuple[str, ...]] = (
+    "pilot_v0_1:",
+    "phase4:",
+    "pilot_test",
+    "review_sample",
+    "cv_train",
+    "cv_dev",
+    "diagnostic_eval",
+    "exposed",
+    "historical_eval",
+)
+
+
+def is_historically_exposed(tags: Sequence[str]) -> bool:
+    """Return True if any exposure tag indicates prior training, CV, review, or eval use."""
+    return any(marker in tag for tag in tags for marker in HISTORICAL_EXPOSURE_MARKERS)
+
+
+def propagate_historical_exposure(
+    records: Sequence[DatasetRecord],
+    *,
+    external_parent_exposures: Mapping[str, Sequence[str]] | None = None,
+) -> list[DatasetRecord]:
+    """Propagate ``evaluation_exposure`` transitively through ``parent_example_id`` lineage.
+
+    Returns new immutable ``DatasetRecord`` copies sorted by ``example_id``.
+    """
+    by_id: dict[str, DatasetRecord] = {r.example_id: r for r in records}
+    ext = external_parent_exposures or {}
+    resolved: dict[str, tuple[str, ...]] = {}
+
+    def _resolve(eid: str, visiting: set[str]) -> tuple[str, ...]:
+        if eid in resolved:
+            return resolved[eid]
+        if eid in visiting:
+            return tuple(sorted(set(by_id[eid].evaluation_exposure)))
+        visiting.add(eid)
+        rec = by_id[eid]
+        tags: set[str] = set(rec.evaluation_exposure)
+        parent_id = rec.parent_example_id
+        if parent_id is not None:
+            if parent_id in ext:
+                tags.update(ext[parent_id])
+            if parent_id in by_id:
+                tags.update(_resolve(parent_id, visiting))
+        visiting.remove(eid)
+        out = tuple(sorted(tags))
+        resolved[eid] = out
+        return out
+
+    result: list[DatasetRecord] = []
+    for rec in sorted(records, key=lambda r: r.example_id):
+        merged = _resolve(rec.example_id, set())
+        if merged != rec.evaluation_exposure:
+            result.append(rec.model_copy(update={"evaluation_exposure": merged}))
+        else:
+            result.append(rec)
+    return result
+
 
 DEFAULT_FIVE_WAY_RATIOS: Final[dict[str, float]] = {
     "train": 0.60,
@@ -266,12 +327,15 @@ def _build_split_summary(
             "missing_labels": m_labels,
         }
 
-    # Count intentional contrastive groups that span splits vs stay together
+    # Count intentional contrastive groups and template families that span splits
     contrast_to_splits: dict[str, set[str]] = defaultdict(set)
+    template_to_splits: dict[str, set[str]] = defaultdict(set)
     id_to_split = {eid: sname for sname, eids in split_example_ids.items() for eid in eids}
     for rec in records:
         if rec.contrast_group_id:
             contrast_to_splits[rec.contrast_group_id].add(id_to_split[rec.example_id])
+        if rec.template_family_id:
+            template_to_splits[rec.template_family_id].add(id_to_split[rec.example_id])
 
     return {
         "total_examples": total,
@@ -282,6 +346,10 @@ def _build_split_summary(
         "contrast_groups_total": len(contrast_to_splits),
         "contrast_groups_spanning_splits": sum(
             1 for splits in contrast_to_splits.values() if len(splits) > 1
+        ),
+        "template_families_total": len(template_to_splits),
+        "template_families_spanning_splits": sum(
+            1 for splits in template_to_splits.values() if len(splits) > 1
         ),
     }
 
@@ -459,13 +527,18 @@ def create_five_way_splits(
     target_ratios: dict[str, float] | None = None,
     seed: int = 42,
     exclude_exposed_from_test: bool = True,
+    include_template_families: bool = False,
+    extra_pair_links: Sequence[tuple[str, str]] | None = None,
+    algorithm_name: str | None = None,
 ) -> SplitManifest:
     """Create deterministic 5-way component-aware splits (train/dev/cal/policy/test).
 
-    Unifies connected components over ``group_id``, ``contrast_group_id``, and
-    ``parent_example_id`` so no related scenarios or contrastive pairs cross
-    split boundaries. Records previously exposed in ``pilot_test`` or the owner
-    review sample are hard-excluded from the new ``test`` partition.
+    Unifies connected components over ``group_id``, ``contrast_group_id``,
+    ``parent_example_id``, and (optionally) ``template_family_id`` and confirmed
+    paraphrase/near-duplicate ``extra_pair_links`` so no related scenarios or
+    contrastive pairs cross split boundaries. Records historically exposed in
+    prior training, CV, diagnostics, review samples, or ``pilot_test`` (and any
+    connected component containing them) are hard-excluded from ``test``.
     """
     if not records:
         raise SplitError("Cannot split an empty dataset.")
@@ -485,15 +558,16 @@ def create_five_way_splits(
     dataset_version = next(iter(dataset_versions))
 
     comp_map = build_group_components(
-        ordered_records, include_contrast_groups=True, include_parent_lineage=True
+        ordered_records,
+        include_contrast_groups=True,
+        include_parent_lineage=True,
+        include_template_families=include_template_families,
+        extra_pair_links=extra_pair_links,
     )
     exclude_map: dict[str, set[str]] = defaultdict(set)
     if exclude_exposed_from_test:
         for rec in ordered_records:
-            if any(
-                ("pilot_test" in tag or "review_sample" in tag or "exposed" in tag)
-                for tag in rec.evaluation_exposure
-            ):
+            if is_historically_exposed(rec.evaluation_exposure):
                 exclude_map[comp_map[rec.example_id]].add("test")
     frozen_exclude = {k: frozenset(v) for k, v in exclude_map.items()}
 
@@ -517,14 +591,22 @@ def create_five_way_splits(
     summary["exposed_units_excluded_from_test"] = sum(
         1 for banned in frozen_exclude.values() if "test" in banned
     )
+    summary["exposure_excluded_record_count"] = sum(
+        1 for r in ordered_records if "test" in frozen_exclude.get(comp_map[r.example_id], ())
+    )
     summary["test_exposed_record_count"] = sum(
         1
         for r in ordered_records
         if r.example_id in set(split_eids["test"])
-        and any(
-            ("pilot_test" in tag or "review_sample" in tag or "exposed" in tag)
-            for tag in r.evaluation_exposure
-        )
+        and is_historically_exposed(r.evaluation_exposure)
+    )
+    summary["include_template_families"] = include_template_families
+    summary["extra_pair_links_count"] = len(extra_pair_links) if extra_pair_links else 0
+
+    algo = algorithm_name or (
+        FIVE_WAY_SPLIT_V2_ALGORITHM_NAME
+        if (include_template_families or extra_pair_links)
+        else FIVE_WAY_SPLIT_ALGORITHM_NAME
     )
 
     return SplitManifest(
@@ -533,7 +615,7 @@ def create_five_way_splits(
         catalog_id=catalog.catalog_id,
         catalog_version=catalog.catalog_version,
         catalog_hash=catalog.content_hash(),
-        algorithm=FIVE_WAY_SPLIT_ALGORITHM_NAME,
+        algorithm=algo,
         seed=seed,
         target_ratios=ratios,
         split_example_ids=split_eids,
@@ -603,6 +685,7 @@ def verify_split_manifest(
     require_no_missing_tools: bool = False,
     check_contrastive_isolation: bool = False,
     check_exposure_isolation: bool = False,
+    check_template_family_isolation: bool = False,
 ) -> list[str]:
     """Verify hash alignment, exhaustiveness, zero group/text leakage, and coverage."""
     errors: list[str] = []
@@ -711,15 +794,23 @@ def verify_split_manifest(
         exposed_in_test = [
             r.example_id
             for r in records
-            if r.example_id in test_ids
-            and any(
-                ("pilot_test" in tag or "review_sample" in tag or "exposed" in tag)
-                for tag in r.evaluation_exposure
-            )
+            if r.example_id in test_ids and is_historically_exposed(r.evaluation_exposure)
         ]
         if exposed_in_test:
             errors.append(
-                f"Previously exposed record(s) leaked into 'test' split: {exposed_in_test[:10]}."
+                f"Historically exposed record(s) leaked into 'test' split: {exposed_in_test[:10]}."
+            )
+
+    if check_template_family_isolation:
+        tf_splits: dict[str, set[str]] = defaultdict(set)
+        for rec in records:
+            if rec.template_family_id and rec.example_id in id_to_split:
+                tf_splits[rec.template_family_id].add(id_to_split[rec.example_id])
+        spanning_tf = {tf: sorted(sp) for tf, sp in tf_splits.items() if len(sp) > 1}
+        if spanning_tf:
+            sample = dict(sorted(spanning_tf.items())[:10])
+            errors.append(
+                f"Template family(s) span multiple splits ({len(spanning_tf)} total): {sample}."
             )
 
     return errors

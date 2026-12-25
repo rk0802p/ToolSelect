@@ -38,6 +38,7 @@ from toolselect.config import ConfigError, load_config
 from toolselect.dataset import (
     DatasetError,
     compute_dataset_stats,
+    compute_readiness_summary,
     load_and_validate_dataset,
 )
 from toolselect.dataset_builder import run_build_and_save
@@ -320,6 +321,8 @@ def _cmd_dataset_stats(args: argparse.Namespace) -> int:
         with _load_cli_catalog(args.catalog) as (catalog, _, _):
             records = load_and_validate_dataset(dataset_path, catalog)
             stats = compute_dataset_stats(records, catalog)
+            if args.readiness:
+                stats["readiness"] = compute_readiness_summary(records, catalog)
             if args.splits:
                 manifest = load_split_manifest(args.splits)
                 split_errors = verify_split_manifest(manifest, records, catalog)
@@ -358,6 +361,19 @@ def _cmd_dataset_stats(args: argparse.Namespace) -> int:
             f"mean={wl['mean']} p95={wl['p95']} max={wl['max']}"
         )
         print(f"Dataset hash:  {stats['dataset_hash']}")
+        if "readiness" in stats:
+            rr = stats["readiness"]["routing_readiness"]
+            ar = stats["readiness"]["argument_extraction_readiness"]
+            print(
+                f"Routing ready: {rr['status']} (supported={rr['supported_records']}, "
+                f"reviewed={rr['human_reviewed_records']}, "
+                f"needs_review={rr['needs_review_records']})"
+            )
+            print(
+                f"Arg readiness: complete={ar['complete']} partial={ar['partial_args']} "
+                f"unannotated={ar['unannotated_args']} n/a={ar['not_applicable']} "
+                f"schema_errors={ar['argument_schema_error_count']}"
+            )
         if "split_summary" in stats:
             print(f"Split hash:    {stats['split_manifest_hash']}")
             for sname, sinfo in stats["split_summary"]["splits"].items():
@@ -1230,6 +1246,11 @@ def build_parser() -> argparse.ArgumentParser:
     stats_parser.add_argument("--dataset", default=str(DEFAULT_DATASET_PATH))
     stats_parser.add_argument("--catalog", default=None)
     stats_parser.add_argument("--splits", default=None, help="Optional split manifest to verify.")
+    stats_parser.add_argument(
+        "--readiness",
+        action="store_true",
+        help="Report routing readiness and argument-extraction readiness separately.",
+    )
     stats_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     stats_parser.set_defaults(handler=_cmd_dataset_stats)
 

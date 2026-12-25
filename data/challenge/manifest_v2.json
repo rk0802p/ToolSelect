@@ -1,0 +1,16 @@
+{
+  "manifest_version": "1.0.0",
+  "challenge_set_id": "toolselect-human-challenge-v2",
+  "status": "pending_human_contributions",
+  "catalog_id": "toolselect-enterprise-ops",
+  "catalog_version": "2.0.0",
+  "catalog_hash": "f71daf4031baf149875cd85dcacf2c3650ed1779d56666a523619a615e03ca7b",
+  "target_size_min": 300,
+  "target_size_max": 500,
+  "record_count": 0,
+  "human_authored_count": 0,
+  "double_validated_count": 0,
+  "data_file_tracked": false,
+  "gold_access_policy": "Isolated from training, prompt construction, threshold selection, and development debugging.",
+  "notes": "Aligned to catalog/tools_v2.json (2.0.0). Neutral contributor brief exported to data/challenge/contributor_brief.md. Zero human-authored contributions collected yet; no AI-generated records substituted."
+}

@@ -1,0 +1,2693 @@
+{
+  "schema_version": "1.1.0",
+  "catalog_id": "toolselect-enterprise-ops",
+  "catalog_version": "2.0.0",
+  "description": "Version 2.0.0 of the 30-tool synthetic enterprise operations catalog across six domains. Fixes Phase 5.1D contract inconsistencies: enforces conditional anyOf requirement on finance.get_payment_status, aligns commerce.request_refund positive examples with required amount, narrows support.escalate_ticket wording to enum queues, and exposes recipient/date/max_amount filters matching search tool descriptions. Original tools_v1.json is preserved unchanged.",
+  "domains": [
+    {
+      "domain_id": "commerce",
+      "display_name": "E-commerce",
+      "description": "Customer orders, fulfillment tracking, product inventory, cancellations, and refund requests."
+    },
+    {
+      "domain_id": "communication",
+      "display_name": "Communication",
+      "description": "Message search, email drafting and delivery, internal team messaging, and scheduled reminders."
+    },
+    {
+      "domain_id": "documents",
+      "display_name": "Documents and Knowledge",
+      "description": "Internal wiki pages, SOPs, policies, document retrieval, summarization, creation, and archiving."
+    },
+    {
+      "domain_id": "finance",
+      "display_name": "Finance and Billing",
+      "description": "Invoices, line-item lookups, payment settlement status, invoice creation, and billing disputes."
+    },
+    {
+      "domain_id": "projects",
+      "display_name": "Project Management",
+      "description": "Project tasks, assignments, workflow status updates, and sprint progress summaries."
+    },
+    {
+      "domain_id": "support",
+      "display_name": "Customer Support",
+      "description": "Support tickets, status transitions, escalations, and internal agent-only notes."
+    }
+  ],
+  "tools": [
+    {
+      "tool_id": "commerce.cancel_order",
+      "name": "Cancel Order",
+      "domain": "commerce",
+      "version": "1.0.0",
+      "description": "Cancel an unshipped e-commerce order before fulfillment or carrier pickup. Stops shipment preparation and marks the order as cancelled. Does not initiate a refund for orders that have already shipped or been delivered.",
+      "operation": "write",
+      "capabilities": [
+        "Cancel an order that has not yet shipped or been handed to a carrier",
+        "Record a cancellation reason on the order record",
+        "Prevent warehouse fulfillment for eligible pending or processing orders"
+      ],
+      "limitations": [
+        "Cannot cancel orders already shipped, in transit, or delivered",
+        "Does not process monetary refunds or reverse settled card charges directly",
+        "Cannot cancel individual line items independently of the full order"
+      ],
+      "positive_examples": [
+        "Cancel order ORD-4821 before it ships because the customer ordered the wrong size.",
+        "Stop fulfillment on #ORD-5103, the buyer asked to cancel right after checkout.",
+        "Please abort pending order ORD-3390."
+      ],
+      "negative_examples": [
+        {
+          "text": "The package arrived broken yesterday, refund order ORD-4821 for $49.99.",
+          "reason": "Already delivered order requires a refund request, not pre-shipment cancellation.",
+          "better_tool_id": "commerce.request_refund"
+        },
+        {
+          "text": "Has order ORD-4821 left the warehouse yet?",
+          "reason": "Checks fulfillment status without modifying the order.",
+          "better_tool_id": "commerce.get_order_status"
+        },
+        {
+          "text": "Dispute the duplicate $120 charge on my credit card statement.",
+          "reason": "Concerns a billing charge dispute rather than cancelling an unshipped order.",
+          "better_tool_id": "finance.flag_billing_dispute"
+        }
+      ],
+      "confused_with": [
+        "commerce.request_refund",
+        "commerce.get_order_status",
+        "finance.flag_billing_dispute"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Unique e-commerce order identifier (e.g. ORD-4821).",
+            "pattern": "^ORD-[0-9]{4,10}$"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Explicit reason for cancelling the order.",
+            "minLength": 3,
+            "maxLength": 500
+          },
+          "notify_customer": {
+            "type": "boolean",
+            "description": "Whether to send an automated cancellation confirmation notice.",
+            "default": true
+          }
+        },
+        "required": [
+          "order_id",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "high",
+      "required_permissions": [
+        "commerce:orders:cancel"
+      ],
+      "confirmation_policy": "required",
+      "availability": "active"
+    },
+    {
+      "tool_id": "commerce.check_inventory",
+      "name": "Check Inventory",
+      "domain": "commerce",
+      "version": "1.0.0",
+      "description": "Check current available stock quantity, reserved count, and restock status for a product SKU across all warehouses or a specific warehouse location.",
+      "operation": "read",
+      "capabilities": [
+        "Look up on-hand and available inventory counts by SKU",
+        "Filter stock availability by warehouse code",
+        "Report whether a product is in stock, low stock, or backordered"
+      ],
+      "limitations": [
+        "Does not reserve, decrement, or transfer stock quantities",
+        "Cannot create supplier purchase orders for out-of-stock items",
+        "Does not show historical sales orders containing the SKU"
+      ],
+      "positive_examples": [
+        "How many units of SKU-1042 are left in warehouse WH-EAST?",
+        "Check if wireless keyboard SKU-8820 is currently in stock.",
+        "Do we have 25 units of SKU-4410 available to fulfill?"
+      ],
+      "negative_examples": [
+        {
+          "text": "Show me all customer orders containing wireless keyboards this week.",
+          "reason": "Asks to list customer orders rather than stock levels.",
+          "better_tool_id": "commerce.search_orders"
+        },
+        {
+          "text": "Check the delivery status of order ORD-2201.",
+          "reason": "Checks shipment progress for a specific order, not warehouse stock.",
+          "better_tool_id": "commerce.get_order_status"
+        }
+      ],
+      "confused_with": [
+        "commerce.search_orders",
+        "commerce.get_order_status"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "sku": {
+            "type": "string",
+            "description": "Stock keeping unit identifier (e.g. SKU-1042).",
+            "pattern": "^SKU-[A-Z0-9-]{3,16}$"
+          },
+          "warehouse_id": {
+            "type": "string",
+            "description": "Optional warehouse code to scope the stock lookup (e.g. WH-EAST).",
+            "minLength": 2,
+            "maxLength": 32
+          }
+        },
+        "required": [
+          "sku"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "commerce:inventory:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "commerce.get_order_status",
+      "name": "Get Order Status",
+      "domain": "commerce",
+      "version": "1.0.0",
+      "description": "Retrieve the current fulfillment, shipment, carrier tracking, and delivery status for a single known order ID. Read-only lookup for one specific order rather than searching across orders.",
+      "operation": "read",
+      "capabilities": [
+        "Return lifecycle state (pending, processing, shipped, delivered, cancelled, refunded) for one order",
+        "Include carrier name, tracking reference, and estimated delivery date when available",
+        "Show order timestamp and fulfillment milestones"
+      ],
+      "limitations": [
+        "Requires a specific order ID; cannot search by customer name, email, or date range",
+        "Does not verify bank settlement or credit card clearing details",
+        "Does not modify, cancel, or refund the order"
+      ],
+      "positive_examples": [
+        "What is the status of order ORD-4821?",
+        "Where is my shipment for #ORD-9012?",
+        "Check if order ORD-7750 has been delivered yet."
+      ],
+      "negative_examples": [
+        {
+          "text": "List all pending orders placed by Acme Retail last month.",
+          "reason": "Requests a filtered search across multiple orders without a single order ID.",
+          "better_tool_id": "commerce.search_orders"
+        },
+        {
+          "text": "Did the ACH transfer PAY-3019 settle in our bank account?",
+          "reason": "Checks payment transaction settlement rather than order fulfillment status.",
+          "better_tool_id": "finance.get_payment_status"
+        },
+        {
+          "text": "Cancel order ORD-4821 immediately.",
+          "reason": "Requests a state-changing cancellation rather than a read-only status check.",
+          "better_tool_id": "commerce.cancel_order"
+        }
+      ],
+      "confused_with": [
+        "commerce.search_orders",
+        "finance.get_payment_status",
+        "commerce.cancel_order"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Unique e-commerce order identifier (e.g. ORD-4821).",
+            "pattern": "^ORD-[0-9]{4,10}$"
+          },
+          "include_tracking": {
+            "type": "boolean",
+            "description": "Whether to include carrier tracking events in the response.",
+            "default": true
+          }
+        },
+        "required": [
+          "order_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "commerce:orders:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "commerce.request_refund",
+      "name": "Request Refund",
+      "domain": "commerce",
+      "version": "1.1.0",
+      "description": "Submit a full or partial refund request for a paid, shipped, delivered, or returned order. Records refund amount, currency, and reason for financial processing. Does not cancel an unshipped order before fulfillment.",
+      "operation": "write",
+      "capabilities": [
+        "Initiate a full or partial monetary refund tied to an existing order ID",
+        "Record explicit refund amount, currency, and reason category",
+        "Queue the refund for sandbox settlement tracking"
+      ],
+      "limitations": [
+        "Does not stop warehouse fulfillment of an unshipped order (use cancel_order instead)",
+        "Cannot open a chargeback or billing dispute on an invoice without an order refund context",
+        "Cannot invent a refund amount when full or partial refund value is omitted (treat as missing_arguments)"
+      ],
+      "positive_examples": [
+        "Request a $49.99 refund on order ORD-4821 because the item arrived damaged.",
+        "Issue a full refund of $84.50 USD for returned order ORD-6120 (returned unused).",
+        "The customer returned the wrong jacket from ORD-7741, submit a partial refund of $35.00 USD."
+      ],
+      "negative_examples": [
+        {
+          "text": "Cancel order ORD-4821 before the warehouse packs it.",
+          "reason": "Order is unshipped; requires pre-fulfillment cancellation rather than a refund request.",
+          "better_tool_id": "commerce.cancel_order"
+        },
+        {
+          "text": "Flag invoice INV-2026-014 as a duplicate charge billing dispute.",
+          "reason": "Disputes an invoice charge for review rather than requesting an e-commerce order refund.",
+          "better_tool_id": "finance.flag_billing_dispute"
+        },
+        {
+          "text": "Check whether the refund payment PAY-9902 cleared yet.",
+          "reason": "Read-only payment settlement lookup, not submitting a new refund.",
+          "better_tool_id": "finance.get_payment_status"
+        }
+      ],
+      "confused_with": [
+        "commerce.cancel_order",
+        "finance.flag_billing_dispute",
+        "finance.get_payment_status"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "Order identifier eligible for refund (e.g. ORD-4821).",
+            "pattern": "^ORD-[0-9]{4,10}$"
+          },
+          "amount": {
+            "type": "number",
+            "description": "Refund amount in the order currency; must be positive.",
+            "minimum": 0.01,
+            "maximum": 1000000.0
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 three-letter currency code.",
+            "enum": [
+              "USD",
+              "EUR",
+              "GBP",
+              "INR",
+              "CAD"
+            ],
+            "default": "USD"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Category explaining why the refund is requested.",
+            "enum": [
+              "damaged_item",
+              "wrong_item",
+              "late_delivery",
+              "returned_unused",
+              "defective",
+              "other"
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "description": "Optional additional context supplied by the user.",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "order_id",
+          "amount",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "high",
+      "required_permissions": [
+        "commerce:refunds:request"
+      ],
+      "confirmation_policy": "required",
+      "availability": "active"
+    },
+    {
+      "tool_id": "commerce.search_orders",
+      "name": "Search Orders",
+      "domain": "commerce",
+      "version": "1.1.0",
+      "description": "Search and list multiple e-commerce orders using filter criteria such as customer identifier, fulfillment status, date range, or order total range. Returns matching order summaries rather than detailed tracking for one known order ID.",
+      "operation": "read",
+      "capabilities": [
+        "Filter orders by customer email or ID, status, and creation date window",
+        "Filter orders by minimum and maximum total value",
+        "Return a bounded list of matching order summaries"
+      ],
+      "limitations": [
+        "Does not return step-by-step carrier scan events (use get_order_status for a specific order)",
+        "Cannot search accounting invoices or non-commerce billing statements",
+        "Read-only; cannot cancel or refund orders found in results"
+      ],
+      "positive_examples": [
+        "Find all shipped orders for customer cust_104 from December 2026.",
+        "List pending orders over $500 created in the last 7 days.",
+        "Show orders placed by maria@example.com that were cancelled."
+      ],
+      "negative_examples": [
+        {
+          "text": "What is the tracking status of order ORD-4821?",
+          "reason": "Asks for one specific order ID rather than searching across orders.",
+          "better_tool_id": "commerce.get_order_status"
+        },
+        {
+          "text": "Pull up all overdue invoices from November.",
+          "reason": "Targets billing invoices rather than e-commerce orders.",
+          "better_tool_id": "finance.search_invoices"
+        },
+        {
+          "text": "How many units of SKU-1042 are on hand?",
+          "reason": "Checks inventory stock rather than customer orders.",
+          "better_tool_id": "commerce.check_inventory"
+        }
+      ],
+      "confused_with": [
+        "commerce.get_order_status",
+        "finance.search_invoices",
+        "commerce.check_inventory"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "customer_query": {
+            "type": "string",
+            "description": "Customer ID, name, or email address to filter orders.",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "description": "Filter by order fulfillment status.",
+            "enum": [
+              "pending",
+              "processing",
+              "shipped",
+              "delivered",
+              "cancelled",
+              "refunded"
+            ]
+          },
+          "date_from": {
+            "type": "string",
+            "description": "Inclusive start date in ISO 8601 format (YYYY-MM-DD).",
+            "format": "date"
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Inclusive end date in ISO 8601 format (YYYY-MM-DD).",
+            "format": "date"
+          },
+          "min_amount": {
+            "type": "number",
+            "description": "Minimum order total.",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of matching orders to return.",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "max_amount": {
+            "type": "number",
+            "description": "Maximum order total.",
+            "minimum": 0
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "commerce:orders:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "communication.draft_email",
+      "name": "Draft Email",
+      "domain": "communication",
+      "version": "1.0.0",
+      "description": "Create and save an unsent email draft containing recipients, subject, and body text so a user can review or edit it before sending. Never transmits or delivers email externally.",
+      "operation": "write",
+      "capabilities": [
+        "Store an unsent email draft with recipient addresses, subject, and body",
+        "Attach an optional thread ID for reply drafts",
+        "Preserve drafts safely for human review without external delivery"
+      ],
+      "limitations": [
+        "Does not send or deliver the email to any recipient",
+        "Cannot schedule automatic future transmission",
+        "Does not create internal wiki documents or SOP pages"
+      ],
+      "positive_examples": [
+        "Draft an email to billing@acme.example apologizing for the delayed invoice.",
+        "Save a reply draft to alice@example.com about renewing the annual plan.",
+        "Write up an email draft summarizing today's outage update, don't send it yet."
+      ],
+      "negative_examples": [
+        {
+          "text": "Send an email right now to billing@acme.example with invoice INV-2026-014.",
+          "reason": "Requests immediate external delivery, not saving an unsent draft.",
+          "better_tool_id": "communication.send_email"
+        },
+        {
+          "text": "Create a new internal SOP document explaining the refund policy.",
+          "reason": "Creates a knowledge-base document rather than an email draft.",
+          "better_tool_id": "documents.create_document"
+        },
+        {
+          "text": "Post a quick update in the #ops-alerts internal channel.",
+          "reason": "Posts an internal message instead of drafting an email.",
+          "better_tool_id": "communication.send_internal_message"
+        }
+      ],
+      "confused_with": [
+        "communication.send_email",
+        "documents.create_document",
+        "communication.send_internal_message"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "array",
+            "description": "Recipient email addresses for the draft.",
+            "items": {
+              "type": "string",
+              "description": "Single recipient email address.",
+              "format": "email"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "cc": {
+            "type": "array",
+            "description": "Optional CC recipient email addresses.",
+            "items": {
+              "type": "string",
+              "description": "Single CC email address.",
+              "format": "email"
+            },
+            "maxItems": 20
+          },
+          "subject": {
+            "type": "string",
+            "description": "Email subject line.",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text body of the unsent email draft.",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "reply_to_thread_id": {
+            "type": "string",
+            "description": "Optional existing thread identifier if replying.",
+            "minLength": 3,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "to",
+          "subject",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "communication:emails:draft"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "communication.schedule_notification",
+      "name": "Schedule Notification",
+      "domain": "communication",
+      "version": "1.0.0",
+      "description": "Schedule an automated future reminder or notification to be delivered to a recipient or channel at an explicit ISO 8601 timestamp with timezone. Does not send immediately.",
+      "operation": "write",
+      "capabilities": [
+        "Queue a one-time notification for a specified future date, time, and timezone",
+        "Target an internal user, team channel, or email address",
+        "Store the notification message content cleanly for scheduled delivery"
+      ],
+      "limitations": [
+        "Does not deliver messages immediately (use send_internal_message or send_email)",
+        "Requires an explicit timestamp with timezone offset or UTC indicator",
+        "Cannot create recurring cron schedules in v1"
+      ],
+      "positive_examples": [
+        "Remind #finance-team tomorrow at 09:00 UTC to reconcile month-end invoices.",
+        "Schedule a notification for ops@example.com on 2026-12-28T14:30:00Z about the maintenance window.",
+        "Set a future reminder alert for user_42 at 2027-01-04T10:00:00+05:30 to follow up on renewal."
+      ],
+      "negative_examples": [
+        {
+          "text": "Send a message to #finance-team right now about the variance.",
+          "reason": "Requests immediate internal delivery rather than scheduling for later.",
+          "better_tool_id": "communication.send_internal_message"
+        },
+        {
+          "text": "Email the customer immediately with their shipping update.",
+          "reason": "Immediate external email rather than a future scheduled notification.",
+          "better_tool_id": "communication.send_email"
+        },
+        {
+          "text": "Create a project task due next Friday to audit billing logs.",
+          "reason": "Creates a trackable project task rather than a timed reminder notification.",
+          "better_tool_id": "projects.create_task"
+        }
+      ],
+      "confused_with": [
+        "communication.send_internal_message",
+        "communication.send_email",
+        "projects.create_task"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "recipient": {
+            "type": "string",
+            "description": "Target user ID, #channel name, or email address.",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "channel": {
+            "type": "string",
+            "description": "Delivery channel type.",
+            "enum": [
+              "internal",
+              "email"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "Text of the scheduled notification or reminder.",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "send_at": {
+            "type": "string",
+            "description": "Explicit future ISO 8601 timestamp with timezone (e.g. 2026-12-28T14:30:00Z).",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "recipient",
+          "channel",
+          "message",
+          "send_at"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "medium",
+      "required_permissions": [
+        "communication:notifications:schedule"
+      ],
+      "confirmation_policy": "required",
+      "availability": "active"
+    },
+    {
+      "tool_id": "communication.search_messages",
+      "name": "Search Messages",
+      "domain": "communication",
+      "version": "1.1.0",
+      "description": "Search historical email and internal message threads by keyword, sender, recipient, channel, or date range. Read-only lookup across past communications.",
+      "operation": "read",
+      "capabilities": [
+        "Find past email or internal message threads matching keywords",
+        "Filter communication history by sender, recipient, channel type, or date range",
+        "Return thread snippets and timestamps for review"
+      ],
+      "limitations": [
+        "Cannot draft, send, or delete messages",
+        "Does not search wiki documents, SOPs, or PDFs (use search_documents)",
+        "Does not search customer support ticket records (use search_tickets)"
+      ],
+      "positive_examples": [
+        "Find emails from alice@example.com about the Q4 invoice.",
+        "Search internal messages in #support-ops mentioning outage last week.",
+        "Look up past message threads referencing contract renewal."
+      ],
+      "negative_examples": [
+        {
+          "text": "Search the knowledge base for our contract renewal policy PDF.",
+          "reason": "Searches internal documents/SOPs rather than email or chat threads.",
+          "better_tool_id": "documents.search_documents"
+        },
+        {
+          "text": "Find all open support tickets mentioning the outage.",
+          "reason": "Queries support tickets rather than message threads.",
+          "better_tool_id": "support.search_tickets"
+        },
+        {
+          "text": "Send Alice a follow-up email about the Q4 invoice.",
+          "reason": "Requests sending an email rather than searching past messages.",
+          "better_tool_id": "communication.send_email"
+        }
+      ],
+      "confused_with": [
+        "documents.search_documents",
+        "support.search_tickets",
+        "communication.send_email"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Keyword or phrase to search within message subjects and bodies.",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "channel": {
+            "type": "string",
+            "description": "Optional communication channel filter.",
+            "enum": [
+              "email",
+              "internal",
+              "all"
+            ],
+            "default": "all"
+          },
+          "sender": {
+            "type": "string",
+            "description": "Optional sender email address or internal user ID.",
+            "maxLength": 120
+          },
+          "date_from": {
+            "type": "string",
+            "description": "Inclusive start date (YYYY-MM-DD).",
+            "format": "date"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of matching threads to return.",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 15
+          },
+          "recipient": {
+            "type": "string",
+            "description": "Optional recipient email address, #channel, or internal user ID.",
+            "maxLength": 120
+          },
+          "date_to": {
+            "type": "string",
+            "description": "Inclusive end date (YYYY-MM-DD).",
+            "format": "date"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "communication:messages:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "communication.send_email",
+      "name": "Send Email",
+      "domain": "communication",
+      "version": "1.0.0",
+      "description": "Immediately transmit an email message to one or more external or internal email recipients. Irreversible external communication action that requires explicit confirmation; does not merely save a draft.",
+      "operation": "write",
+      "capabilities": [
+        "Dispatch an email with explicit recipients, subject, and body immediately",
+        "Support optional CC recipients and thread reply association",
+        "Record delivery receipt metadata inside the synthetic sandbox"
+      ],
+      "limitations": [
+        "Irreversible once sent; use draft_email when the user wants to review first",
+        "Cannot send unconfirmed emails or invent missing recipient addresses/body text",
+        "Not intended for team-channel chat messages (use send_internal_message)"
+      ],
+      "positive_examples": [
+        "Send an email to buyer@acme.example with subject 'Order Update' saying their replacement shipped.",
+        "Email finance@vendor.example now to confirm receipt of invoice INV-2026-088.",
+        "Reply and send right away to bob@example.com confirming Friday's call at 2pm UTC."
+      ],
+      "negative_examples": [
+        {
+          "text": "Draft an email to buyer@acme.example so I can review it before sending.",
+          "reason": "Explicitly asks for an unsent draft rather than immediate transmission.",
+          "better_tool_id": "communication.draft_email"
+        },
+        {
+          "text": "Message the #engineering channel that deployment finished.",
+          "reason": "Internal team channel post, not an outbound email.",
+          "better_tool_id": "communication.send_internal_message"
+        },
+        {
+          "text": "Schedule an email reminder for next Monday morning.",
+          "reason": "Future scheduled delivery rather than sending immediately.",
+          "better_tool_id": "communication.schedule_notification"
+        }
+      ],
+      "confused_with": [
+        "communication.draft_email",
+        "communication.send_internal_message",
+        "communication.schedule_notification"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "array",
+            "description": "Recipient email addresses.",
+            "items": {
+              "type": "string",
+              "description": "Single recipient email address.",
+              "format": "email"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "cc": {
+            "type": "array",
+            "description": "Optional CC recipient email addresses.",
+            "items": {
+              "type": "string",
+              "description": "Single CC email address.",
+              "format": "email"
+            },
+            "maxItems": 20
+          },
+          "subject": {
+            "type": "string",
+            "description": "Email subject line.",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain-text email message body.",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "reply_to_thread_id": {
+            "type": "string",
+            "description": "Optional thread identifier when sending a reply.",
+            "minLength": 3,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "to",
+          "subject",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "high",
+      "required_permissions": [
+        "communication:emails:send"
+      ],
+      "confirmation_policy": "required",
+      "availability": "active"
+    },
+    {
+      "tool_id": "communication.send_internal_message",
+      "name": "Send Internal Message",
+      "domain": "communication",
+      "version": "1.0.0",
+      "description": "Post an immediate chat message to an internal team channel (such as #ops-alerts) or a colleague's direct message inside the organization. Does not send external emails or attach notes directly to support tickets.",
+      "operation": "write",
+      "capabilities": [
+        "Send a short message immediately to an internal channel or colleague",
+        "Tag priority level for operational visibility"
+      ],
+      "limitations": [
+        "Cannot deliver messages to external customer email addresses",
+        "Does not record notes inside a specific support ticket record (use add_ticket_note)",
+        "Does not schedule messages for future timestamps"
+      ],
+      "positive_examples": [
+        "Post in #ops-alerts that checkout latency is back to normal.",
+        "Ping user_19 internally asking if they reviewed the invoice.",
+        "Send a message to #support-handoff letting the next shift know about the EU queue."
+      ],
+      "negative_examples": [
+        {
+          "text": "Send an email to customer@acme.example apologizing for the outage.",
+          "reason": "External customer email requires send_email, not internal chat.",
+          "better_tool_id": "communication.send_email"
+        },
+        {
+          "text": "Add an internal note on ticket TKT-4091 saying we verified the refund ID.",
+          "reason": "Attaches an internal note to a specific ticket record rather than posting to team chat.",
+          "better_tool_id": "support.add_ticket_note"
+        },
+        {
+          "text": "Remind #ops-alerts tomorrow at 8am UTC to rotate API keys.",
+          "reason": "Scheduled future alert rather than an immediate chat message.",
+          "better_tool_id": "communication.schedule_notification"
+        }
+      ],
+      "confused_with": [
+        "communication.send_email",
+        "support.add_ticket_note",
+        "communication.schedule_notification"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "Internal channel name (e.g. #ops-alerts) or internal user ID.",
+            "minLength": 2,
+            "maxLength": 80
+          },
+          "message": {
+            "type": "string",
+            "description": "Text content to post immediately.",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "priority": {
+            "type": "string",
+            "description": "Optional urgency flag for internal display.",
+            "enum": [
+              "normal",
+              "high"
+            ],
+            "default": "normal"
+          }
+        },
+        "required": [
+          "target",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "medium",
+      "required_permissions": [
+        "communication:internal:send"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "documents.archive_document",
+      "name": "Archive Document",
+      "domain": "documents",
+      "version": "1.0.0",
+      "description": "Soft-archive an existing internal document, memo, or wiki page so it is marked inactive and excluded from default search results. Preserves content for auditability and does not permanently delete data.",
+      "operation": "write",
+      "capabilities": [
+        "Mark an existing document as archived with an explicit reason",
+        "Hide outdated SOPs or notes from default active document searches while retaining history"
+      ],
+      "limitations": [
+        "Does not permanently delete or purge documents",
+        "Does not edit document body text or create a new revision",
+        "Cannot close or archive support tickets or project tasks"
+      ],
+      "positive_examples": [
+        "Archive outdated onboarding guide DOC-104 because v2 replaced it.",
+        "Move deprecated policy DOC-229 to the archive with reason 'superseded by 2026 policy'.",
+        "Retire document DOC-088 from active wiki search."
+      ],
+      "negative_examples": [
+        {
+          "text": "Summarize the 2026 refund policy document DOC-312.",
+          "reason": "Read-only summarization rather than archiving.",
+          "better_tool_id": "documents.summarize_document"
+        },
+        {
+          "text": "Mark task TSK-512 as done.",
+          "reason": "Updates a project task workflow state, not archiving a document.",
+          "better_tool_id": "projects.update_task_status"
+        },
+        {
+          "text": "Permanently wipe DOC-104 from backups so it can never be recovered.",
+          "reason": "Permanent deletion is unsupported; this tool only soft-archives.",
+          "better_tool_id": null
+        }
+      ],
+      "confused_with": [
+        "documents.get_document",
+        "documents.summarize_document",
+        "projects.update_task_status"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "description": "Identifier of the document to archive (e.g. DOC-104).",
+            "pattern": "^DOC-[0-9]{3,10}$"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Audit reason explaining why the document is being archived.",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "document_id",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "medium",
+      "required_permissions": [
+        "documents:archive"
+      ],
+      "confirmation_policy": "required",
+      "availability": "active"
+    },
+    {
+      "tool_id": "documents.create_document",
+      "name": "Create Document",
+      "domain": "documents",
+      "version": "1.0.0",
+      "description": "Create a new internal knowledge-base document, SOP, memo, or note with a title, body content, category, and optional tags. Intended for persistent shared documentation rather than outbound messages or email drafts.",
+      "operation": "write",
+      "capabilities": [
+        "Store a new titled internal document in the knowledge sandbox",
+        "Assign a category (sop, policy, memo, runbook, note) and searchable tags"
+      ],
+      "limitations": [
+        "Does not draft or transmit email messages (use draft_email or send_email)",
+        "Does not create project tasks or assignees (use create_task)",
+        "Cannot overwrite an existing document in place"
+      ],
+      "positive_examples": [
+        "Create an SOP document titled 'Refund Escalation Checklist' with these three steps.",
+        "Save a new internal memo documenting our Q1 support hours.",
+        "Add a runbook page tagged billing and incidents explaining payment retry handling."
+      ],
+      "negative_examples": [
+        {
+          "text": "Draft an email to Sarah summarizing the refund checklist.",
+          "reason": "Creates an unsent email draft rather than an internal knowledge document.",
+          "better_tool_id": "communication.draft_email"
+        },
+        {
+          "text": "Create a task for Dev to update the refund checklist next week.",
+          "reason": "Tracks work to be done in project management rather than storing documentation.",
+          "better_tool_id": "projects.create_task"
+        },
+        {
+          "text": "Add an internal note directly onto ticket TKT-1022.",
+          "reason": "Attaches a comment to a support ticket rather than creating a standalone wiki doc.",
+          "better_tool_id": "support.add_ticket_note"
+        }
+      ],
+      "confused_with": [
+        "communication.draft_email",
+        "projects.create_task",
+        "support.add_ticket_note"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Title of the new document.",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "body": {
+            "type": "string",
+            "description": "Markdown or plain-text content of the document.",
+            "minLength": 1,
+            "maxLength": 25000
+          },
+          "category": {
+            "type": "string",
+            "description": "Document classification.",
+            "enum": [
+              "sop",
+              "policy",
+              "memo",
+              "runbook",
+              "note"
+            ],
+            "default": "note"
+          },
+          "tags": {
+            "type": "array",
+            "description": "Optional lowercase keyword tags for searchability.",
+            "items": {
+              "type": "string",
+              "description": "Single tag string.",
+              "minLength": 1,
+              "maxLength": 40
+            },
+            "maxItems": 15
+          }
+        },
+        "required": [
+          "title",
+          "body"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "documents:write"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "documents.get_document",
+      "name": "Get Document",
+      "domain": "documents",
+      "version": "1.0.0",
+      "description": "Fetch the full unmodified content and metadata of a single known internal document by document ID. Use when the caller wants the exact text rather than a search listing or condensed summary.",
+      "operation": "read",
+      "capabilities": [
+        "Retrieve complete text, title, category, tags, author, and revision timestamp for one document ID",
+        "Verify whether a specific document is active or archived"
+      ],
+      "limitations": [
+        "Requires an exact document ID; cannot search by topic or keyword",
+        "Returns raw full content rather than a condensed summary (use summarize_document)",
+        "Does not edit or archive the document"
+      ],
+      "positive_examples": [
+        "Open document DOC-312 and show me the full text.",
+        "Fetch the exact contents of SOP DOC-108.",
+        "Retrieve metadata and full body for DOC-405."
+      ],
+      "negative_examples": [
+        {
+          "text": "Give me a 3-bullet summary of document DOC-312.",
+          "reason": "Asks for a condensed summary rather than the full verbatim document.",
+          "better_tool_id": "documents.summarize_document"
+        },
+        {
+          "text": "Find documents about international shipping policies.",
+          "reason": "Topic search across the knowledge base without a known document ID.",
+          "better_tool_id": "documents.search_documents"
+        }
+      ],
+      "confused_with": [
+        "documents.search_documents",
+        "documents.summarize_document"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "description": "Unique document identifier (e.g. DOC-312).",
+            "pattern": "^DOC-[0-9]{3,10}$"
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "documents:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "documents.search_documents",
+      "name": "Search Documents",
+      "domain": "documents",
+      "version": "1.0.0",
+      "description": "Search internal documents, SOPs, policies, memos, and runbooks by keyword, category, or tag. Returns matching document titles, IDs, and snippets rather than summarizing one specified document.",
+      "operation": "read",
+      "capabilities": [
+        "Discover relevant knowledge-base documents by keyword or phrase",
+        "Filter documents by category, tag, and whether archived items are included",
+        "Return document IDs and matching snippets"
+      ],
+      "limitations": [
+        "Does not produce an abstractive summary of a single document (use summarize_document)",
+        "Does not return full unmodified text of a document (use get_document)",
+        "Does not search email threads or chat messages (use search_messages)"
+      ],
+      "positive_examples": [
+        "Search our SOPs for the refund approval limit.",
+        "Find wiki documents tagged security or incidents.",
+        "Which policy documents cover late order cancellations?"
+      ],
+      "negative_examples": [
+        {
+          "text": "Summarize DOC-312 into short key takeaways.",
+          "reason": "Requests summarizing a specific document rather than searching the catalog.",
+          "better_tool_id": "documents.summarize_document"
+        },
+        {
+          "text": "Search my emails for the vendor contract PDF attachment.",
+          "reason": "Searches message threads rather than internal knowledge documents.",
+          "better_tool_id": "communication.search_messages"
+        },
+        {
+          "text": "Read out the full text of DOC-108.",
+          "reason": "Requests a single document by ID rather than running a search.",
+          "better_tool_id": "documents.get_document"
+        }
+      ],
+      "confused_with": [
+        "documents.summarize_document",
+        "documents.get_document",
+        "communication.search_messages"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search keywords or topic phrase.",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "category": {
+            "type": "string",
+            "description": "Optional document category filter.",
+            "enum": [
+              "sop",
+              "policy",
+              "memo",
+              "runbook",
+              "note"
+            ]
+          },
+          "tag": {
+            "type": "string",
+            "description": "Optional tag filter.",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "include_archived": {
+            "type": "boolean",
+            "description": "Whether to include soft-archived documents in results.",
+            "default": false
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of matching documents to return.",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "documents:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "documents.summarize_document",
+      "name": "Summarize Document",
+      "domain": "documents",
+      "version": "1.0.0",
+      "description": "Generate a concise summary or bullet-point digest of a single identified internal document. Requires a document ID; does not search across the knowledge base to discover documents.",
+      "operation": "read",
+      "capabilities": [
+        "Condense a known document into a short executive summary or key bullets",
+        "Honor optional maximum length and focus area parameters"
+      ],
+      "limitations": [
+        "Requires an existing document ID (use search_documents first if unknown)",
+        "Does not return the complete verbatim text (use get_document)",
+        "Cannot summarize external web URLs or unindexed local files"
+      ],
+      "positive_examples": [
+        "Summarize document DOC-312 in five bullet points.",
+        "Give me the TL;DR of runbook DOC-204 focusing on escalation steps.",
+        "Provide a brief executive summary of policy DOC-119."
+      ],
+      "negative_examples": [
+        {
+          "text": "Find documents mentioning escalation steps in our wiki.",
+          "reason": "Asks to discover matching documents rather than summarize a known ID.",
+          "better_tool_id": "documents.search_documents"
+        },
+        {
+          "text": "Show me the exact full text of DOC-312 word for word.",
+          "reason": "Requests unmodified full retrieval rather than a condensed summary.",
+          "better_tool_id": "documents.get_document"
+        },
+        {
+          "text": "Summarize the latest sprint metrics for project Alpha.",
+          "reason": "Asks for project sprint progress metrics rather than summarizing a document.",
+          "better_tool_id": "projects.get_sprint_summary"
+        }
+      ],
+      "confused_with": [
+        "documents.search_documents",
+        "documents.get_document",
+        "projects.get_sprint_summary"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "description": "Identifier of the document to summarize (e.g. DOC-312).",
+            "pattern": "^DOC-[0-9]{3,10}$"
+          },
+          "style": {
+            "type": "string",
+            "description": "Output format of the summary.",
+            "enum": [
+              "brief",
+              "bullets",
+              "executive"
+            ],
+            "default": "brief"
+          },
+          "max_sentences": {
+            "type": "integer",
+            "description": "Optional target upper bound on sentences or bullet points.",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 5
+          },
+          "focus": {
+            "type": "string",
+            "description": "Optional aspect of the document to emphasize.",
+            "maxLength": 150
+          }
+        },
+        "required": [
+          "document_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "documents:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "finance.create_invoice",
+      "name": "Create Invoice",
+      "domain": "finance",
+      "version": "1.0.0",
+      "description": "Create a new customer invoice (draft or issued) with customer ID, currency, due date, and explicit line items. Financial mutation requiring confirmation; does not search or read existing invoices.",
+      "operation": "write",
+      "capabilities": [
+        "Create a structured invoice record with one or more priced line items",
+        "Set explicit due date, currency, and initial status (draft or issued)",
+        "Compute invoice subtotal deterministically from validated line items"
+      ],
+      "limitations": [
+        "Cannot look up or filter existing invoices (use search_invoices or get_invoice_details)",
+        "Never charges a customer payment method automatically",
+        "Cannot invent missing customer IDs, quantities, unit prices, or due dates"
+      ],
+      "positive_examples": [
+        "Create a draft invoice for cust_204 due 2027-01-15 with 2 hours of consulting at $150 each in USD.",
+        "Generate an invoice for Acme Corp (cust_101) for 1 annual license priced at $1200 due Jan 31, 2027.",
+        "Issue a new USD invoice for cust_309 with line item 'Onboarding Setup' qty 1 at $500, due 2027-01-20."
+      ],
+      "negative_examples": [
+        {
+          "text": "Find all draft invoices for cust_204 due in January.",
+          "reason": "Searches existing invoices rather than creating a new one.",
+          "better_tool_id": "finance.search_invoices"
+        },
+        {
+          "text": "Show line items on invoice INV-2026-014.",
+          "reason": "Reads an existing invoice instead of generating a new one.",
+          "better_tool_id": "finance.get_invoice_details"
+        },
+        {
+          "text": "Flag invoice INV-2026-014 because the customer says they were billed twice.",
+          "reason": "Opens a billing dispute on an existing invoice instead of creating one.",
+          "better_tool_id": "finance.flag_billing_dispute"
+        }
+      ],
+      "confused_with": [
+        "finance.search_invoices",
+        "finance.get_invoice_details",
+        "finance.flag_billing_dispute"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "description": "Billing customer identifier (e.g. cust_204).",
+            "minLength": 3,
+            "maxLength": 64
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 three-letter currency code.",
+            "enum": [
+              "USD",
+              "EUR",
+              "GBP",
+              "INR",
+              "CAD"
+            ]
+          },
+          "due_date": {
+            "type": "string",
+            "description": "Explicit payment due date (YYYY-MM-DD).",
+            "format": "date"
+          },
+          "line_items": {
+            "type": "array",
+            "description": "One or more billable line items.",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "description": "Single invoice line item.",
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "description": "Billable item or service description.",
+                  "minLength": 2,
+                  "maxLength": 200
+                },
+                "quantity": {
+                  "type": "integer",
+                  "description": "Positive unit quantity.",
+                  "minimum": 1,
+                  "maximum": 10000
+                },
+                "unit_price": {
+                  "type": "number",
+                  "description": "Price per unit in the invoice currency.",
+                  "minimum": 0.01,
+                  "maximum": 1000000.0
+                }
+              },
+              "required": [
+                "description",
+                "quantity",
+                "unit_price"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "initial_status": {
+            "type": "string",
+            "description": "Whether to store the invoice as a draft or issue it immediately.",
+            "enum": [
+              "draft",
+              "issued"
+            ],
+            "default": "draft"
+          },
+          "notes": {
+            "type": "string",
+            "description": "Optional invoice memo or payment instructions.",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "customer_id",
+          "currency",
+          "due_date",
+          "line_items"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "high",
+      "required_permissions": [
+        "finance:invoices:write"
+      ],
+      "confirmation_policy": "required",
+      "availability": "active"
+    },
+    {
+      "tool_id": "finance.flag_billing_dispute",
+      "name": "Flag Billing Dispute",
+      "domain": "finance",
+      "version": "1.0.0",
+      "description": "Open or flag a formal billing dispute on an invoice or payment charge for finance team investigation (e.g. duplicate charge, unrecognized fee, billing discrepancy). Does not issue an automatic order refund.",
+      "operation": "write",
+      "capabilities": [
+        "Place a dispute flag and rationale onto an existing invoice or charge reference",
+        "Record disputed amount and category for finance review",
+        "Emit an auditable dispute record inside the synthetic sandbox"
+      ],
+      "limitations": [
+        "Does not refund an e-commerce product order (use request_refund)",
+        "Does not resolve or reverse settled card payments automatically",
+        "Not intended for general technical product support tickets (use create_ticket)"
+      ],
+      "positive_examples": [
+        "Flag invoice INV-2026-014 for a billing dispute because the client was double-charged $240.",
+        "Open a dispute on payment PAY-5501 for unrecognized overage fees.",
+        "Mark invoice INV-2026-092 as disputed due to an incorrect tax amount."
+      ],
+      "negative_examples": [
+        {
+          "text": "Refund order ORD-4821 for $49.99 because the mug arrived cracked.",
+          "reason": "Damaged physical order requires a refund request rather than an invoice billing dispute.",
+          "better_tool_id": "commerce.request_refund"
+        },
+        {
+          "text": "Check whether payment PAY-5501 succeeded or failed.",
+          "reason": "Read-only payment status lookup without opening a dispute.",
+          "better_tool_id": "finance.get_payment_status"
+        },
+        {
+          "text": "Create a support ticket because a customer cannot log in to the dashboard.",
+          "reason": "Product access issue is customer support, not a billing dispute.",
+          "better_tool_id": "support.create_ticket"
+        }
+      ],
+      "confused_with": [
+        "commerce.request_refund",
+        "finance.get_payment_status",
+        "support.create_ticket"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "reference_id": {
+            "type": "string",
+            "description": "Invoice ID (INV-...) or payment ID (PAY-...) under dispute.",
+            "pattern": "^(INV-[0-9]{4}-[0-9]{3,6}|PAY-[0-9]{4,10})$"
+          },
+          "reason_code": {
+            "type": "string",
+            "description": "Structured dispute category.",
+            "enum": [
+              "duplicate_charge",
+              "unrecognized_fee",
+              "incorrect_amount",
+              "tax_error",
+              "service_not_rendered"
+            ]
+          },
+          "disputed_amount": {
+            "type": "number",
+            "description": "Exact monetary amount contested.",
+            "minimum": 0.01,
+            "maximum": 1000000.0
+          },
+          "description": {
+            "type": "string",
+            "description": "Details explaining the billing discrepancy.",
+            "minLength": 5,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "reference_id",
+          "reason_code",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "medium",
+      "required_permissions": [
+        "finance:disputes:write"
+      ],
+      "confirmation_policy": "required",
+      "availability": "active"
+    },
+    {
+      "tool_id": "finance.get_invoice_details",
+      "name": "Get Invoice Details",
+      "domain": "finance",
+      "version": "1.0.0",
+      "description": "Retrieve the complete record and itemized line items for a single specific invoice ID. Use when the invoice identifier is already known; does not search multiple invoices or inspect payment processor settlement hops.",
+      "operation": "read",
+      "capabilities": [
+        "Fetch full header metadata, line items, taxes, total, and due date for one invoice ID",
+        "Report whether the invoice is draft, issued, paid, overdue, or disputed"
+      ],
+      "limitations": [
+        "Requires an exact invoice ID; cannot search by customer or date range",
+        "Does not provide bank/gateway settlement events for a payment ID (use get_payment_status)",
+        "Cannot edit or create invoices"
+      ],
+      "positive_examples": [
+        "Show me the line items on invoice INV-2026-014.",
+        "Fetch full details for INV-2026-102.",
+        "What is the total and due date on invoice INV-2026-055?"
+      ],
+      "negative_examples": [
+        {
+          "text": "List all unpaid invoices from October 2026.",
+          "reason": "Multi-invoice filtered query rather than retrieving one known invoice ID.",
+          "better_tool_id": "finance.search_invoices"
+        },
+        {
+          "text": "Why did card payment PAY-8812 fail at the processor?",
+          "reason": "Requests payment transaction status rather than invoice line-item details.",
+          "better_tool_id": "finance.get_payment_status"
+        },
+        {
+          "text": "Create a new invoice for Acme Corp.",
+          "reason": "Creates an invoice rather than reading an existing one.",
+          "better_tool_id": "finance.create_invoice"
+        }
+      ],
+      "confused_with": [
+        "finance.search_invoices",
+        "finance.get_payment_status",
+        "finance.create_invoice"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "invoice_id": {
+            "type": "string",
+            "description": "Unique invoice identifier (e.g. INV-2026-014).",
+            "pattern": "^INV-[0-9]{4}-[0-9]{3,6}$"
+          }
+        },
+        "required": [
+          "invoice_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "finance:invoices:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "finance.get_payment_status",
+      "name": "Get Payment Status",
+      "domain": "finance",
+      "version": "2.0.0",
+      "description": "Check the real-time settlement, processing, failure, or reversal status of a payment transaction by payment_id or associated invoice_id (at least one identifier is required). Focuses on money-movement state rather than listing invoices or tracking package shipments.",
+      "operation": "read",
+      "capabilities": [
+        "Report whether a payment is pending, processing, settled, failed, reversed, or refunded",
+        "Return failure reason code, payment method category, and settlement timestamp",
+        "Accept either payment_id or invoice_id (at least one is required via anyOf)"
+      ],
+      "limitations": [
+        "Cannot search or list invoices by customer, amount, or overdue date (use search_invoices)",
+        "Does not track warehouse fulfillment or courier delivery (use get_order_status)",
+        "Read-only; cannot retry charges, flag disputes, or issue refunds"
+      ],
+      "positive_examples": [
+        "Has payment PAY-3019 settled yet?",
+        "Did invoice INV-2026-014's payment go through or fail?",
+        "Check why transaction PAY-8812 is still pending."
+      ],
+      "negative_examples": [
+        {
+          "text": "Find all overdue invoices for Northwind LLC.",
+          "reason": "Searches and lists invoices rather than checking a payment's settlement status.",
+          "better_tool_id": "finance.search_invoices"
+        },
+        {
+          "text": "Has order ORD-4821 shipped from the warehouse yet?",
+          "reason": "Asks about physical shipment fulfillment rather than payment settlement.",
+          "better_tool_id": "commerce.get_order_status"
+        },
+        {
+          "text": "Dispute payment PAY-3019 because the charge was duplicated.",
+          "reason": "Requests a write action flagging a dispute rather than reading payment status.",
+          "better_tool_id": "finance.flag_billing_dispute"
+        }
+      ],
+      "confused_with": [
+        "finance.search_invoices",
+        "finance.get_invoice_details",
+        "commerce.get_order_status",
+        "finance.flag_billing_dispute"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "description": "Payment transaction identifier (e.g. PAY-3019).",
+            "pattern": "^PAY-[0-9]{4,10}$"
+          },
+          "invoice_id": {
+            "type": "string",
+            "description": "Linked invoice identifier when payment_id is unknown (either payment_id or invoice_id is required).",
+            "pattern": "^INV-[0-9]{4}-[0-9]{3,6}$"
+          }
+        },
+        "required": [],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "payment_id"
+            ]
+          },
+          {
+            "required": [
+              "invoice_id"
+            ]
+          }
+        ]
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "finance:payments:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "finance.search_invoices",
+      "name": "Search Invoices",
+      "domain": "finance",
+      "version": "1.1.0",
+      "description": "Search and filter existing billing invoices by customer, status (draft, issued, paid, overdue, disputed), due-date range, or amount range. Returns invoice summaries; does not create invoices or inspect payment processor settlement status.",
+      "operation": "read",
+      "capabilities": [
+        "List matching invoices filtered by customer, status, date window, or amount",
+        "Surface overdue, draft, paid, or disputed invoice summaries for review"
+      ],
+      "limitations": [
+        "Does not create or modify invoices (use create_invoice)",
+        "Does not inspect low-level payment gateway settlement or failure reasons (use get_payment_status)",
+        "Does not search e-commerce shipment orders (use search_orders)"
+      ],
+      "positive_examples": [
+        "Find all overdue invoices from November 2026.",
+        "List draft invoices for Acme Corp over $1,000.",
+        "Show me paid invoices sent to cust_204 this quarter."
+      ],
+      "negative_examples": [
+        {
+          "text": "Create a new invoice for cust_204 due next month for $500.",
+          "reason": "Requests creating a new invoice rather than searching existing ones.",
+          "better_tool_id": "finance.create_invoice"
+        },
+        {
+          "text": "Did payment PAY-3019 clear at the bank?",
+          "reason": "Checks settlement status of a payment transaction rather than listing invoices.",
+          "better_tool_id": "finance.get_payment_status"
+        },
+        {
+          "text": "Find all shipped e-commerce orders for cust_204.",
+          "reason": "Targets physical commerce orders instead of billing invoices.",
+          "better_tool_id": "commerce.search_orders"
+        }
+      ],
+      "confused_with": [
+        "finance.create_invoice",
+        "finance.get_payment_status",
+        "finance.get_invoice_details",
+        "commerce.search_orders"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "customer_query": {
+            "type": "string",
+            "description": "Customer ID or name fragment to filter invoices.",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "description": "Invoice lifecycle status filter.",
+            "enum": [
+              "draft",
+              "issued",
+              "paid",
+              "overdue",
+              "disputed",
+              "void"
+            ]
+          },
+          "due_from": {
+            "type": "string",
+            "description": "Inclusive start due date (YYYY-MM-DD).",
+            "format": "date"
+          },
+          "due_to": {
+            "type": "string",
+            "description": "Inclusive end due date (YYYY-MM-DD).",
+            "format": "date"
+          },
+          "min_amount": {
+            "type": "number",
+            "description": "Minimum invoice total.",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of invoice summaries to return.",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "max_amount": {
+            "type": "number",
+            "description": "Maximum invoice total.",
+            "minimum": 0
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "finance:invoices:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "projects.assign_task",
+      "name": "Assign Task",
+      "domain": "projects",
+      "version": "1.0.0",
+      "description": "Assign or reassign an existing project task to a specific team member. Changes ownership only; does not alter workflow status or create a new task.",
+      "operation": "write",
+      "capabilities": [
+        "Set or change the owner/assignee of an existing task ID",
+        "Record an optional handoff comment for the new assignee"
+      ],
+      "limitations": [
+        "Does not update task completion status (use update_task_status)",
+        "Cannot create new tasks (use create_task)",
+        "Does not escalate customer support tickets (use escalate_ticket)"
+      ],
+      "positive_examples": [
+        "Assign task TSK-204 to user_14.",
+        "Reassign TSK-318 from Alex to Priya for the security review.",
+        "Make user_07 the owner of task TSK-119."
+      ],
+      "negative_examples": [
+        {
+          "text": "Move task TSK-204 to in_review.",
+          "reason": "Changes workflow status rather than task assignee.",
+          "better_tool_id": "projects.update_task_status"
+        },
+        {
+          "text": "Create a new task for user_14 to audit webhooks.",
+          "reason": "Creates a brand-new task instead of assigning an existing one.",
+          "better_tool_id": "projects.create_task"
+        },
+        {
+          "text": "Escalate urgent support ticket TKT-9012 to the on-call team.",
+          "reason": "Escalates a customer support ticket rather than reassigning a project task.",
+          "better_tool_id": "support.escalate_ticket"
+        }
+      ],
+      "confused_with": [
+        "projects.update_task_status",
+        "projects.create_task",
+        "support.escalate_ticket"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "Existing project task identifier (e.g. TSK-204).",
+            "pattern": "^TSK-[0-9]{3,10}$"
+          },
+          "assignee_id": {
+            "type": "string",
+            "description": "Target internal team member ID.",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "note": {
+            "type": "string",
+            "description": "Optional handoff context.",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "task_id",
+          "assignee_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "medium",
+      "required_permissions": [
+        "projects:tasks:assign"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "projects.create_task",
+      "name": "Create Task",
+      "domain": "projects",
+      "version": "1.0.0",
+      "description": "Create a new internal work item or task inside a project board with a title, optional description, priority, assignee, and due date. For internal team tracking rather than external customer support tickets.",
+      "operation": "write",
+      "capabilities": [
+        "Create a new task in a specified project",
+        "Optionally set priority, due date, assignee, and labels"
+      ],
+      "limitations": [
+        "Does not open customer-facing support tickets (use support.create_ticket)",
+        "Does not modify existing tasks (use update_task_status or assign_task)",
+        "Does not create standalone wiki documents (use create_document)"
+      ],
+      "positive_examples": [
+        "Create a high-priority task in project billing-v2 titled 'Add CSV export tests' due 2027-01-10.",
+        "Add a task to project platform for user_09 to benchmark CPU thread counts.",
+        "Open a new task under onboarding-q1: 'Review empty-state copy'."
+      ],
+      "negative_examples": [
+        {
+          "text": "Open a support ticket for customer Acme because their SSO login fails.",
+          "reason": "External customer issue requires a support ticket, not an internal project task.",
+          "better_tool_id": "support.create_ticket"
+        },
+        {
+          "text": "Update task TSK-204 status to done.",
+          "reason": "Mutates an existing task instead of creating a new one.",
+          "better_tool_id": "projects.update_task_status"
+        },
+        {
+          "text": "Save an SOP document describing our deployment checklist.",
+          "reason": "Stores knowledge documentation rather than creating a task item.",
+          "better_tool_id": "documents.create_document"
+        }
+      ],
+      "confused_with": [
+        "support.create_ticket",
+        "projects.update_task_status",
+        "documents.create_document"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Target project slug or identifier (e.g. billing-v2).",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "title": {
+            "type": "string",
+            "description": "Short actionable task title.",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional detailed task specification.",
+            "maxLength": 5000
+          },
+          "assignee_id": {
+            "type": "string",
+            "description": "Optional initial assignee user ID.",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "priority": {
+            "type": "string",
+            "description": "Task priority level.",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ],
+            "default": "medium"
+          },
+          "due_date": {
+            "type": "string",
+            "description": "Optional explicit due date (YYYY-MM-DD).",
+            "format": "date"
+          }
+        },
+        "required": [
+          "project_id",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "projects:tasks:write"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "projects.get_sprint_summary",
+      "name": "Get Sprint Summary",
+      "domain": "projects",
+      "version": "1.0.0",
+      "description": "Retrieve aggregate progress statistics for a sprint or project window, including counts of tasks by status, completion percentage, blocked count, and overdue totals. Does not return individual task edit operations.",
+      "operation": "read",
+      "capabilities": [
+        "Summarize sprint completion progress and status breakdown counts",
+        "Report number of blocked and overdue tasks inside a sprint"
+      ],
+      "limitations": [
+        "Returns aggregate rollups rather than detailed searchable task lists (use search_tasks)",
+        "Does not summarize knowledge-base documents (use summarize_document)",
+        "Read-only; cannot close sprints or change task states"
+      ],
+      "positive_examples": [
+        "Give me the sprint summary for sprint SPR-2026-12 in project platform.",
+        "How is the billing-v2 sprint progressing in terms of completed vs blocked tasks?",
+        "Show velocity and completion stats for the current sprint."
+      ],
+      "negative_examples": [
+        {
+          "text": "List all blocked tasks assigned to user_14.",
+          "reason": "Requests individual task rows matching filters rather than an aggregate sprint rollup.",
+          "better_tool_id": "projects.search_tasks"
+        },
+        {
+          "text": "Summarize the onboarding runbook DOC-108.",
+          "reason": "Summarizes a text document rather than sprint task metrics.",
+          "better_tool_id": "documents.summarize_document"
+        }
+      ],
+      "confused_with": [
+        "projects.search_tasks",
+        "documents.summarize_document"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Project slug or identifier.",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "sprint_id": {
+            "type": "string",
+            "description": "Optional specific sprint identifier (defaults to active sprint when omitted).",
+            "minLength": 2,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "projects:sprints:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "projects.search_tasks",
+      "name": "Search Tasks",
+      "domain": "projects",
+      "version": "1.0.0",
+      "description": "Search and list individual project tasks filtered by project, assignee, workflow status, priority, keyword, or due date. Read-only query that never updates task state.",
+      "operation": "read",
+      "capabilities": [
+        "Filter tasks by project, assignee, status, priority, or keyword",
+        "Return task IDs, titles, owners, statuses, and due dates"
+      ],
+      "limitations": [
+        "Does not update task status or assignee (use update_task_status or assign_task)",
+        "Does not compute full sprint completion analytics (use get_sprint_summary)",
+        "Does not search customer support tickets (use search_tickets)"
+      ],
+      "positive_examples": [
+        "Find all blocked tasks in project billing-v2.",
+        "List tasks assigned to user_14 that are still in progress.",
+        "Show urgent tasks due before 2027-01-15."
+      ],
+      "negative_examples": [
+        {
+          "text": "Mark task TSK-204 as done.",
+          "reason": "Requests changing task status rather than searching tasks.",
+          "better_tool_id": "projects.update_task_status"
+        },
+        {
+          "text": "Give me aggregate sprint completion stats for platform.",
+          "reason": "Asks for sprint rollup metrics rather than listing individual tasks.",
+          "better_tool_id": "projects.get_sprint_summary"
+        },
+        {
+          "text": "Find open customer support tickets assigned to tier-2.",
+          "reason": "Queries customer support tickets rather than project tasks.",
+          "better_tool_id": "support.search_tickets"
+        }
+      ],
+      "confused_with": [
+        "projects.update_task_status",
+        "projects.get_sprint_summary",
+        "support.search_tickets"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "description": "Optional project filter.",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "query": {
+            "type": "string",
+            "description": "Optional keyword matching task titles or descriptions.",
+            "minLength": 1,
+            "maxLength": 150
+          },
+          "assignee_id": {
+            "type": "string",
+            "description": "Optional owner user ID filter.",
+            "minLength": 2,
+            "maxLength": 64
+          },
+          "status": {
+            "type": "string",
+            "description": "Optional task workflow status filter.",
+            "enum": [
+              "todo",
+              "in_progress",
+              "blocked",
+              "in_review",
+              "done"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "description": "Optional task priority filter.",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ]
+          },
+          "due_before": {
+            "type": "string",
+            "description": "Filter tasks due on or before this date (YYYY-MM-DD).",
+            "format": "date"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of tasks to return.",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "projects:tasks:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "projects.update_task_status",
+      "name": "Update Task Status",
+      "domain": "projects",
+      "version": "1.0.0",
+      "description": "Transition an existing project task to a new workflow status (todo, in_progress, blocked, in_review, done) with an optional status comment. Mutates task state; does not list or search tasks.",
+      "operation": "write",
+      "capabilities": [
+        "Change workflow status of a known task ID",
+        "Record an optional brief note explaining the transition"
+      ],
+      "limitations": [
+        "Cannot search or filter tasks (use search_tasks)",
+        "Does not reassign task ownership (use assign_task)",
+        "Does not update customer support tickets (use support.update_ticket_status)"
+      ],
+      "positive_examples": [
+        "Mark task TSK-204 as done.",
+        "Move TSK-318 to blocked because we are waiting on API credentials.",
+        "Change status of task TSK-405 to in_review."
+      ],
+      "negative_examples": [
+        {
+          "text": "Show me all tasks currently marked blocked.",
+          "reason": "Read-only search query rather than changing a task's status.",
+          "better_tool_id": "projects.search_tasks"
+        },
+        {
+          "text": "Close customer support ticket TKT-4091 as resolved.",
+          "reason": "Modifies a support ticket rather than a project task.",
+          "better_tool_id": "support.update_ticket_status"
+        },
+        {
+          "text": "Reassign task TSK-204 to user_22.",
+          "reason": "Changes task ownership rather than workflow state.",
+          "better_tool_id": "projects.assign_task"
+        }
+      ],
+      "confused_with": [
+        "projects.search_tasks",
+        "support.update_ticket_status",
+        "projects.assign_task"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "Identifier of the task to update (e.g. TSK-204).",
+            "pattern": "^TSK-[0-9]{3,10}$"
+          },
+          "status": {
+            "type": "string",
+            "description": "Target workflow status.",
+            "enum": [
+              "todo",
+              "in_progress",
+              "blocked",
+              "in_review",
+              "done"
+            ]
+          },
+          "comment": {
+            "type": "string",
+            "description": "Optional reason or update note for the status change.",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "task_id",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "medium",
+      "required_permissions": [
+        "projects:tasks:write"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "support.add_ticket_note",
+      "name": "Add Ticket Note",
+      "domain": "support",
+      "version": "1.0.0",
+      "description": "Append an internal agent-only note to an existing customer support ticket for context sharing and audit history. Never emails the customer or changes ticket status.",
+      "operation": "write",
+      "capabilities": [
+        "Store an internal-only comment tied to a specific support ticket ID",
+        "Keep troubleshooting context visible only to support agents"
+      ],
+      "limitations": [
+        "Does not notify or email the external customer (use send_email)",
+        "Does not post messages in general team chat channels (use send_internal_message)",
+        "Does not escalate or resolve the ticket"
+      ],
+      "positive_examples": [
+        "Add an internal note to ticket TKT-4091 saying logs confirm a timeout on EU-west.",
+        "Log an agent-only comment on TKT-5510: customer verified account ownership.",
+        "Attach a note to ticket TKT-3022 reminding tier-2 to check webhook retries."
+      ],
+      "negative_examples": [
+        {
+          "text": "Post in #support-ops that EU-west is seeing timeouts.",
+          "reason": "Sends a team chat message rather than attaching a note to a ticket record.",
+          "better_tool_id": "communication.send_internal_message"
+        },
+        {
+          "text": "Email the customer on ticket TKT-4091 apologizing for the timeout.",
+          "reason": "External customer communication rather than an internal ticket note.",
+          "better_tool_id": "communication.send_email"
+        },
+        {
+          "text": "Escalate ticket TKT-4091 to tier-2 on-call right now.",
+          "reason": "Escalates ticket priority and routing rather than merely logging a note.",
+          "better_tool_id": "support.escalate_ticket"
+        }
+      ],
+      "confused_with": [
+        "communication.send_internal_message",
+        "communication.send_email",
+        "support.escalate_ticket"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "description": "Existing support ticket identifier (e.g. TKT-4091).",
+            "pattern": "^TKT-[0-9]{4,10}$"
+          },
+          "note": {
+            "type": "string",
+            "description": "Internal agent-only note content.",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": [
+          "ticket_id",
+          "note"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "support:tickets:write"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "support.create_ticket",
+      "name": "Create Ticket",
+      "domain": "support",
+      "version": "1.0.0",
+      "description": "Open a brand-new customer support ticket for a reported customer issue, question, or incident with subject, description, category, and priority. Does not escalate an already existing ticket.",
+      "operation": "write",
+      "capabilities": [
+        "Create a new customer support ticket with initial priority and category",
+        "Associate the ticket with a customer identifier or email"
+      ],
+      "limitations": [
+        "Cannot escalate an existing ticket ID (use escalate_ticket)",
+        "Does not create internal engineering/project tasks (use projects.create_task)",
+        "Does not open a formal invoice billing dispute (use finance.flag_billing_dispute)"
+      ],
+      "positive_examples": [
+        "Create a high-priority support ticket for customer@acme.example about SSO login errors.",
+        "Open a new ticket under billing category for cust_302 reporting missing PDF receipts.",
+        "File a customer support ticket titled 'Mobile checkout crashes on iOS' with medium priority."
+      ],
+      "negative_examples": [
+        {
+          "text": "Escalate existing ticket TKT-4091 to tier-2 immediately.",
+          "reason": "Acts on an already existing ticket rather than opening a brand-new one.",
+          "better_tool_id": "support.escalate_ticket"
+        },
+        {
+          "text": "Add a task in project platform to refactor the SSO middleware.",
+          "reason": "Internal project work tracking rather than a customer support ticket.",
+          "better_tool_id": "projects.create_task"
+        },
+        {
+          "text": "Flag invoice INV-2026-044 as a duplicate charge dispute.",
+          "reason": "Formal invoice dispute inside finance rather than opening a support ticket.",
+          "better_tool_id": "finance.flag_billing_dispute"
+        }
+      ],
+      "confused_with": [
+        "support.escalate_ticket",
+        "projects.create_task",
+        "finance.flag_billing_dispute"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "description": "Customer ID or contact email opening the ticket.",
+            "minLength": 3,
+            "maxLength": 120
+          },
+          "subject": {
+            "type": "string",
+            "description": "Short ticket title summarizing the issue.",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "description": {
+            "type": "string",
+            "description": "Detailed description of the customer problem.",
+            "minLength": 5,
+            "maxLength": 5000
+          },
+          "category": {
+            "type": "string",
+            "description": "Support queue category.",
+            "enum": [
+              "technical",
+              "billing",
+              "account",
+              "order",
+              "feature_request"
+            ],
+            "default": "technical"
+          },
+          "priority": {
+            "type": "string",
+            "description": "Initial ticket priority.",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ],
+            "default": "medium"
+          }
+        },
+        "required": [
+          "customer_id",
+          "subject",
+          "description"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "medium",
+      "required_permissions": [
+        "support:tickets:write"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "support.escalate_ticket",
+      "name": "Escalate Ticket",
+      "domain": "support",
+      "version": "1.1.0",
+      "description": "Escalate an existing customer support ticket to one of the four supported escalation queues (tier_2, tier_3, security, or billing_specialist) with an urgency justification. High-risk workflow trigger requiring confirmation; does not create new tickets.",
+      "operation": "write",
+      "capabilities": [
+        "Promote an existing ticket strictly to tier_2, tier_3, security, or billing_specialist",
+        "Record mandatory escalation rationale and target urgency",
+        "Queue the designated synthetic escalation destination in sandbox mode"
+      ],
+      "limitations": [
+        "Requires an existing ticket ID; cannot create a brand-new ticket (use create_ticket)",
+        "Supports only target_tier values tier_2, tier_3, security, and billing_specialist (no free-form on-call team names)",
+        "Not for routine status transitions like marking resolved (use update_ticket_status)",
+        "Does not add passive internal notes without triggering escalation (use add_ticket_note)"
+      ],
+      "positive_examples": [
+        "Escalate ticket TKT-4091 to tier_3 because enterprise checkout is down.",
+        "Page security on-call by escalating TKT-7820 for suspected unauthorized access.",
+        "Bump existing ticket TKT-5122 to billing_specialist with reason 'SLA breach imminent'."
+      ],
+      "negative_examples": [
+        {
+          "text": "Create a brand-new urgent ticket for a customer outage.",
+          "reason": "Opens a new ticket rather than escalating an already existing ticket ID.",
+          "better_tool_id": "support.create_ticket"
+        },
+        {
+          "text": "Mark ticket TKT-4091 as resolved now that the patch is live.",
+          "reason": "Routine status transition rather than an escalation.",
+          "better_tool_id": "support.update_ticket_status"
+        },
+        {
+          "text": "Leave an internal note on TKT-4091 summarizing what we tested.",
+          "reason": "Logs context without escalating the ticket or alerting a higher tier.",
+          "better_tool_id": "support.add_ticket_note"
+        }
+      ],
+      "confused_with": [
+        "support.create_ticket",
+        "support.update_ticket_status",
+        "support.add_ticket_note"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "description": "Existing support ticket identifier to escalate (e.g. TKT-4091).",
+            "pattern": "^TKT-[0-9]{4,10}$"
+          },
+          "target_tier": {
+            "type": "string",
+            "description": "Escalation destination queue.",
+            "enum": [
+              "tier_2",
+              "tier_3",
+              "security",
+              "billing_specialist"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Explicit urgency or SLA justification for escalating.",
+            "minLength": 5,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "ticket_id",
+          "target_tier",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "high",
+      "required_permissions": [
+        "support:tickets:escalate"
+      ],
+      "confirmation_policy": "required",
+      "availability": "active"
+    },
+    {
+      "tool_id": "support.search_tickets",
+      "name": "Search Tickets",
+      "domain": "support",
+      "version": "1.1.0",
+      "description": "Search and filter customer support tickets by keyword, customer, status, priority, category, or creation date. Read-only lookup across ticket records.",
+      "operation": "read",
+      "capabilities": [
+        "Filter support tickets by keyword, customer, status, priority, or category",
+        "Return matching ticket IDs, subjects, priorities, statuses, and timestamps"
+      ],
+      "limitations": [
+        "Does not search internal project tasks (use projects.search_tasks)",
+        "Does not search email or chat message history (use search_messages)",
+        "Cannot create, update, or escalate tickets"
+      ],
+      "positive_examples": [
+        "Find all open urgent support tickets about checkout.",
+        "List billing tickets opened by cust_302 this month.",
+        "Show pending support tickets with high priority."
+      ],
+      "negative_examples": [
+        {
+          "text": "List urgent project tasks due this sprint.",
+          "reason": "Searches internal project management tasks rather than customer support tickets.",
+          "better_tool_id": "projects.search_tasks"
+        },
+        {
+          "text": "Search my emails mentioning checkout errors.",
+          "reason": "Searches email threads instead of the support ticket queue.",
+          "better_tool_id": "communication.search_messages"
+        },
+        {
+          "text": "Escalate ticket TKT-4091 to tier_2.",
+          "reason": "State-changing escalation rather than a ticket search.",
+          "better_tool_id": "support.escalate_ticket"
+        }
+      ],
+      "confused_with": [
+        "projects.search_tasks",
+        "communication.search_messages",
+        "support.escalate_ticket"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Optional keyword or phrase to match ticket subjects and descriptions.",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "customer_id": {
+            "type": "string",
+            "description": "Optional customer identifier filter.",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "description": "Optional ticket status filter.",
+            "enum": [
+              "open",
+              "pending",
+              "escalated",
+              "resolved",
+              "closed"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "description": "Optional ticket priority filter.",
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "urgent"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "description": "Optional ticket category filter.",
+            "enum": [
+              "technical",
+              "billing",
+              "account",
+              "order",
+              "feature_request"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of matching tickets to return.",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "created_from": {
+            "type": "string",
+            "description": "Inclusive start creation date (YYYY-MM-DD).",
+            "format": "date"
+          },
+          "created_to": {
+            "type": "string",
+            "description": "Inclusive end creation date (YYYY-MM-DD).",
+            "format": "date"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "risk_level": "low",
+      "required_permissions": [
+        "support:tickets:read"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    },
+    {
+      "tool_id": "support.update_ticket_status",
+      "name": "Update Ticket Status",
+      "domain": "support",
+      "version": "1.0.0",
+      "description": "Change the lifecycle status (open, pending, resolved, closed) of an existing customer support ticket with an optional resolution summary. Does not escalate tickets to higher tiers or mutate project tasks.",
+      "operation": "write",
+      "capabilities": [
+        "Move an existing ticket between open, pending, resolved, and closed",
+        "Store an optional resolution summary upon resolving or closing"
+      ],
+      "limitations": [
+        "Does not escalate tickets to specialist or on-call queues (use escalate_ticket)",
+        "Does not update internal project task statuses (use projects.update_task_status)",
+        "Does not send an outbound customer email automatically"
+      ],
+      "positive_examples": [
+        "Mark support ticket TKT-4091 as resolved after applying the fix.",
+        "Move ticket TKT-5508 to pending while we wait for customer logs.",
+        "Close ticket TKT-3302 as duplicate resolved."
+      ],
+      "negative_examples": [
+        {
+          "text": "Escalate ticket TKT-4091 to tier_3 security on-call.",
+          "reason": "Escalation to a higher support tier requires escalate_ticket, not a routine status edit.",
+          "better_tool_id": "support.escalate_ticket"
+        },
+        {
+          "text": "Set project task TSK-204 to done.",
+          "reason": "Changes a project task status rather than a support ticket.",
+          "better_tool_id": "projects.update_task_status"
+        },
+        {
+          "text": "Add an internal troubleshooting note to TKT-4091 without changing its status.",
+          "reason": "Adds context only without transitioning lifecycle status.",
+          "better_tool_id": "support.add_ticket_note"
+        }
+      ],
+      "confused_with": [
+        "support.escalate_ticket",
+        "projects.update_task_status",
+        "support.add_ticket_note"
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "description": "Existing support ticket identifier (e.g. TKT-4091).",
+            "pattern": "^TKT-[0-9]{4,10}$"
+          },
+          "status": {
+            "type": "string",
+            "description": "Target support ticket lifecycle status.",
+            "enum": [
+              "open",
+              "pending",
+              "resolved",
+              "closed"
+            ]
+          },
+          "resolution_summary": {
+            "type": "string",
+            "description": "Optional summary recorded when resolving or closing.",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "ticket_id",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "risk_level": "medium",
+      "required_permissions": [
+        "support:tickets:write"
+      ],
+      "confirmation_policy": "none",
+      "availability": "active"
+    }
+  ]
+}

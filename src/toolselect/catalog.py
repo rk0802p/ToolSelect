@@ -17,15 +17,21 @@ import json
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-SUPPORTED_CATALOG_SCHEMA_VERSIONS: Final[tuple[str, ...]] = ("1.0.0",)
+SUPPORTED_CATALOG_SCHEMA_VERSIONS: Final[tuple[str, ...]] = ("1.0.0", "1.1.0")
 
 _SEMVER_RE: Final[re.Pattern[str]] = re.compile(r"^\d+\.\d+\.\d+$")
+_DATE_RE: Final[re.Pattern[str]] = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_DATETIME_TZ_RE: Final[re.Pattern[str]] = re.compile(
+    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"
+)
+_EMAIL_RE: Final[re.Pattern[str]] = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 _DOMAIN_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9_]*$")
 _TOOL_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
 _PARAM_NAME_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -276,6 +282,24 @@ class ParameterSchema(BaseModel):
         return data
 
 
+class RequiredClause(BaseModel):
+    """One branch of a JSON Schema ``anyOf`` conditional required constraint."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    required: tuple[str, ...] = Field(min_length=1)
+
+    @field_validator("required")
+    @classmethod
+    def _check_clause_required(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("anyOf branch 'required' contains duplicate parameter names.")
+        for name in value:
+            if not _PARAM_NAME_RE.match(name):
+                raise ValueError(f"Parameter name {name!r} in anyOf.required must be snake_case.")
+        return tuple(sorted(value))
+
+
 class ToolInputSchema(BaseModel):
     """Canonical top-level JSON Schema object for a tool's arguments."""
 
@@ -284,6 +308,7 @@ class ToolInputSchema(BaseModel):
     type: Literal["object"] = "object"
     properties: dict[str, ParameterSchema] = Field(default_factory=dict)
     required: tuple[str, ...] = ()
+    any_of: tuple[RequiredClause, ...] | None = Field(default=None, alias="anyOf")
     additional_properties: bool = Field(default=False, alias="additionalProperties")
 
     @model_validator(mode="after")
@@ -296,11 +321,22 @@ class ToolInputSchema(BaseModel):
         unknown = sorted(set(self.required) - set(self.properties))
         if unknown:
             raise ValueError(f"input_schema.required references unknown properties: {unknown}.")
+        if self.any_of is not None:
+            if len(self.any_of) < 2:
+                raise ValueError("input_schema.anyOf must contain at least 2 clauses.")
+            for clause in self.any_of:
+                unknown_clause = sorted(set(clause.required) - set(self.properties))
+                if unknown_clause:
+                    raise ValueError(
+                        f"input_schema.anyOf references unknown properties: {unknown_clause}."
+                    )
+            sorted_clauses = tuple(sorted(self.any_of, key=lambda c: c.required))
+            object.__setattr__(self, "any_of", sorted_clauses)
         return self
 
     def to_json_schema(self) -> dict[str, Any]:
         """Export a canonical JSON Schema object compatible with MCP inputSchema."""
-        return {
+        schema: dict[str, Any] = {
             "type": "object",
             "properties": {
                 key: self.properties[key].to_json_schema() for key in sorted(self.properties)
@@ -308,6 +344,171 @@ class ToolInputSchema(BaseModel):
             "required": sorted(self.required),
             "additionalProperties": self.additional_properties,
         }
+        if self.any_of is not None:
+            schema["anyOf"] = [{"required": list(clause.required)} for clause in self.any_of]
+        return schema
+
+
+def validate_value_against_parameter_schema(
+    value: Any,
+    schema: ParameterSchema,
+    *,
+    path: str,
+    allow_null: bool = False,
+) -> list[str]:
+    """Validate one argument value against a ``ParameterSchema`` recursively.
+
+    Enforces strict JSON types (distinguishing ``bool`` from ``int``), enums,
+    regex patterns, ``date`` / timezone-aware ``date-time`` / ``email`` formats,
+    numeric bounds, string lengths, array item bounds, and nested object
+    ``required`` / ``additionalProperties`` invariants.
+    """
+    if value is None:
+        return [] if allow_null else [f"argument {path!r} must not be null"]
+
+    if not _is_value_compatible_with_type(value, schema.type):
+        return [
+            f"argument {path!r} expected JSON type {schema.type.value!r}, "
+            f"got {type(value).__name__} ({value!r})"
+        ]
+
+    errors: list[str] = []
+    if schema.enum is not None:
+        encoded = _canonical_json_bytes(value)
+        if not any(_canonical_json_bytes(option) == encoded for option in schema.enum):
+            errors.append(
+                f"argument {path!r} value {value!r} is not in allowed enum {list(schema.enum)}"
+            )
+
+    if schema.type is JsonSchemaType.STRING:
+        if schema.min_length is not None and len(value) < schema.min_length:
+            errors.append(f"argument {path!r} length {len(value)} < minLength {schema.min_length}")
+        if schema.max_length is not None and len(value) > schema.max_length:
+            errors.append(f"argument {path!r} length {len(value)} > maxLength {schema.max_length}")
+        if schema.pattern is not None and re.search(schema.pattern, value) is None:
+            errors.append(
+                f"argument {path!r} value {value!r} does not match pattern {schema.pattern!r}"
+            )
+        if schema.format == "date":
+            if not _DATE_RE.match(value):
+                errors.append(
+                    f"argument {path!r} value {value!r} is not a valid ISO date (YYYY-MM-DD)"
+                )
+            else:
+                try:
+                    date.fromisoformat(value)
+                except ValueError:
+                    errors.append(f"argument {path!r} value {value!r} is not a valid calendar date")
+        elif schema.format == "date-time":
+            if not _DATETIME_TZ_RE.match(value):
+                errors.append(
+                    f"argument {path!r} value {value!r} must be ISO 8601 date-time with timezone"
+                )
+            else:
+                try:
+                    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        errors.append(f"argument {path!r} value {value!r} must include timezone")
+                except ValueError:
+                    errors.append(
+                        f"argument {path!r} value {value!r} is not a valid ISO 8601 date-time"
+                    )
+        elif schema.format == "email" and not _EMAIL_RE.match(value):
+            errors.append(f"argument {path!r} value {value!r} is not a valid email address")
+
+    elif schema.type in (JsonSchemaType.INTEGER, JsonSchemaType.NUMBER):
+        if schema.minimum is not None and value < schema.minimum:
+            errors.append(f"argument {path!r} value {value!r} < minimum {schema.minimum}")
+        if schema.maximum is not None and value > schema.maximum:
+            errors.append(f"argument {path!r} value {value!r} > maximum {schema.maximum}")
+
+    elif schema.type is JsonSchemaType.ARRAY:
+        if schema.min_items is not None and len(value) < schema.min_items:
+            errors.append(f"argument {path!r} length {len(value)} < minItems {schema.min_items}")
+        if schema.max_items is not None and len(value) > schema.max_items:
+            errors.append(f"argument {path!r} length {len(value)} > maxItems {schema.max_items}")
+        if schema.items is not None:
+            for idx, item in enumerate(value):
+                errors.extend(
+                    validate_value_against_parameter_schema(
+                        item, schema.items, path=f"{path}[{idx}]", allow_null=False
+                    )
+                )
+
+    elif schema.type is JsonSchemaType.OBJECT and schema.properties is not None:
+        if schema.required is not None:
+            for req_key in schema.required:
+                if req_key not in value or value[req_key] is None:
+                    errors.append(f"argument {path!r} missing required nested property {req_key!r}")
+        for key, item in value.items():
+            if key not in schema.properties:
+                if schema.additional_properties is False:
+                    errors.append(f"argument {path!r} has unknown nested property {key!r}")
+                continue
+            errors.extend(
+                validate_value_against_parameter_schema(
+                    item, schema.properties[key], path=f"{path}.{key}", allow_null=False
+                )
+            )
+    return errors
+
+
+def validate_arguments_against_schema(
+    tool: ToolDefinition,
+    arguments: dict[str, Any],
+    *,
+    missing_arguments: tuple[str, ...] | list[str] = (),
+    require_all_required: bool = False,
+    enforce_any_of: bool = True,
+    path_prefix: str = "expected_arguments",
+) -> list[str]:
+    """Validate a mapping of arguments against a tool's canonical ``input_schema``."""
+    errors: list[str] = []
+    schema = tool.input_schema
+    props = schema.properties
+    missing_set = set(missing_arguments)
+
+    for key, value in arguments.items():
+        if key not in props:
+            if not schema.additional_properties:
+                errors.append(
+                    f"{path_prefix}.{key}: unknown argument for tool {tool.tool_id!r} "
+                    f"(valid: {sorted(props)})"
+                )
+            continue
+        if key in missing_set and value is not None:
+            errors.append(
+                f"{path_prefix}.{key}: field is listed in missing_arguments "
+                "so its value must be null or omitted"
+            )
+            continue
+        errors.extend(
+            validate_value_against_parameter_schema(
+                value,
+                props[key],
+                path=f"{path_prefix}.{key}",
+                allow_null=key in missing_set,
+            )
+        )
+
+    if require_all_required:
+        for req in sorted(schema.required):
+            if req not in arguments or arguments[req] is None:
+                errors.append(f"{path_prefix}: missing required argument {req!r}")
+
+    if enforce_any_of and schema.any_of is not None and not missing_set:
+        satisfied = any(
+            all(req in arguments and arguments[req] is not None for req in clause.required)
+            for clause in schema.any_of
+        )
+        if not satisfied:
+            options = " OR ".join(str(list(c.required)) for c in schema.any_of)
+            errors.append(
+                f"{path_prefix}: conditional requirement not satisfied for {tool.tool_id!r}; "
+                f"expected at least one of {options}"
+            )
+
+    return errors
 
 
 class NegativeExample(BaseModel):
