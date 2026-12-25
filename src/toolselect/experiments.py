@@ -51,7 +51,7 @@ from toolselect.evaluation import (
     summarize_fold_metrics,
     summarize_non_supported_behavior,
 )
-from toolselect.splits import SplitManifest, assign_group_kfold
+from toolselect.splits import SplitManifest, assign_group_kfold, guard_split_access
 
 SUPPORTED_LABEL_TYPES: Final[tuple[LabelType, ...]] = (
     LabelType.SINGLE_TOOL,
@@ -230,13 +230,20 @@ def select_split_records(
     manifest: SplitManifest,
     *,
     include_splits: Sequence[str],
-    sealed_splits: Sequence[str] = ("pilot_test",),
+    sealed_splits: Sequence[str] = ("pilot_test", "calibration", "policy", "test"),
     supported_only: bool = True,
+    allow_pilot_cv: bool = True,
 ) -> tuple[list[DatasetRecord], list[DatasetRecord]]:
-    """Select pool records from approved splits while guaranteeing sealed isolation.
+    """Select pool records from approved splits while enforcing split roles.
 
     Returns ``(supported_pool, non_supported_pool)``.
     """
+    guard_split_access(
+        include_splits,
+        "fit_model",
+        manifest_hash=manifest.content_hash(),
+        allow_pilot_cv=allow_pilot_cv,
+    )
     overlap = set(include_splits) & set(sealed_splits)
     if overlap:
         raise ValueError(f"Sealed splits cannot be included in CV pool: {sorted(overlap)}.")

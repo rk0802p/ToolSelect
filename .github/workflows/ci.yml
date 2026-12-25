@@ -47,4 +47,6 @@ jobs:
           uv run python -m toolselect validate-dataset --dataset data/pilot/pilot_v0_1.jsonl --require-all-tools
           uv run python -m toolselect audit-dataset --dataset data/pilot/pilot_v0_1.jsonl
           uv run python -m toolselect split-dataset --dataset data/pilot/pilot_v0_1.jsonl --output data/pilot/splits/pilot_v0_1_seed42.json --verify-only --require-full-coverage
+          uv run python -m toolselect split-five-way --verify-only
+          uv run python -c "import contextlib, io; from toolselect.cli import main; buf=io.StringIO(); rc=(contextlib.redirect_stdout(buf).__enter__(), main(['export-challenge-brief']))[1]; raise SystemExit(rc)"
           uv run python -m toolselect predict-tool "Find all overdue invoices for Acme" --keyword

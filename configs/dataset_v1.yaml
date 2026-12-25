@@ -1,0 +1,77 @@
+# ToolSelect Phase 5 Expanded Dataset Configuration (PROVISIONAL / UNREVIEWED)
+# Produces deterministic, schema v1.1.0 dataset assembly with intentional class
+# imbalance, pilot lineage tracking, shortcut mitigation, and zero fake reviews.
+
+dataset_version: "dataset-v1.0-draft"
+schema_version: "1.1.0"
+generation_run_id: "build_v1_0_draft_seed42"
+seed: 42
+
+include_pilot: true
+exclude_pilot_exact_catalog_overlaps: true
+pilot_dataset_file: "data/pilot/pilot_v0_1.jsonl"
+pilot_split_file: "data/pilot/splits/pilot_v0_1_seed42.json"
+pilot_review_sample_file: "data/pilot/review_sample_seed42.json"
+
+# Intentional synthetic 3-tier class imbalance (NOT measured enterprise traffic)
+# Tier A (high-freq read/search):   215-250 per tool
+# Tier B (mid-freq routine ops):    130-160 per tool
+# Tier C (low-freq high-risk/admin): 70-90 per tool
+# Target max:min ratio = 250 / 70 = 3.57:1
+supported_tool_targets:
+  finance.search_invoices: 250
+  commerce.search_orders: 245
+  commerce.get_order_status: 240
+  support.search_tickets: 235
+  projects.search_tasks: 230
+  documents.search_documents: 225
+  communication.search_messages: 220
+  finance.get_payment_status: 215
+  finance.get_invoice_details: 160
+  communication.draft_email: 155
+  support.create_ticket: 155
+  communication.send_internal_message: 150
+  commerce.check_inventory: 150
+  projects.create_task: 150
+  projects.update_task_status: 150
+  support.update_ticket_status: 145
+  documents.get_document: 145
+  documents.summarize_document: 145
+  communication.schedule_notification: 140
+  support.add_ticket_note: 140
+  documents.create_document: 140
+  projects.assign_task: 135
+  projects.get_sprint_summary: 130
+  finance.create_invoice: 90
+  communication.send_email: 90
+  support.escalate_ticket: 85
+  commerce.cancel_order: 80
+  commerce.request_refund: 75
+  finance.flag_billing_dispute: 75
+  documents.archive_document: 70
+
+non_supported_targets:
+  unsupported_near_ood: 360
+  unsupported_far_ood: 200
+  ambiguous: 360
+  multi_intent: 300
+  no_tool: 300
+
+adversarial_targets:
+  supported_adversarial: 120
+  unsupported_adversarial: 80
+
+missing_arguments_fraction: 0.14
+contrastive_pairs_per_boundary: 12
+
+split_ratios:
+  train: 0.60
+  dev: 0.10
+  calibration: 0.10
+  policy: 0.10
+  test: 0.10
+
+outputs:
+  dataset_file: "data/v1_draft/dataset_v1_0_draft.jsonl"
+  split_manifest_file: "data/v1_draft/splits/dataset_v1_0_draft_5way_seed42.json"
+  manifest_file: "data/v1_draft/manifest.json"

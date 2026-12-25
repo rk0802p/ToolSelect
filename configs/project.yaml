@@ -3,7 +3,7 @@
 
 project:
   name: "ToolSelect"
-  stage: "phase-4-classical-baselines"
+  stage: "phase-5-expanded-dataset-draft"
   description: "CPU-first, trainable tool selection and routing engine for AI agents"
 
 paths:

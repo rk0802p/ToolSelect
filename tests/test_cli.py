@@ -50,7 +50,8 @@ def test_cli_info_json(capsys: pytest.CaptureFixture[str]) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert payload["package"] == "toolselect"
     assert payload["version"] == toolselect.__version__
-    assert "uncalibrated" in payload["phase_status"].lower()
+    assert "phase 5" in payload["phase_status"].lower()
+    assert "unreviewed" in payload["phase_status"].lower()
 
 
 def test_cli_check_config_valid_json(capsys: pytest.CaptureFixture[str]) -> None:

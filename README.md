@@ -4,10 +4,10 @@ A CPU-first, trainable natural-language tool-selection and routing engine for AI
 
 ToolSelect treats tool routing as a **supervised, measurable ML and systems engineering problem**—combining classical and neural baselines, frozen transformer embeddings, semantic retrieval for dynamic catalogs, independent confidence calibration, OOD/ambiguity abstention, argument validation, and policy-gated sandbox execution.
 
-> **Current Status (Phase 4 Classical ML Baselines — Provisional):**  
-> The project specification (`PROJECT_SPEC.md`), reproducible Python 3.11 + `uv` environment, **30-tool canonical JSON catalog** (`catalog/tools_v1.json`, wheel-bundled), **900-example synthetic AI-assisted pilot dataset** (`data/pilot/pilot_v0_1.jsonl`, `review_status = "unreviewed"`), duplicate auditor, group-aware split manifest, and **Phase 4 classical ML baselines** (deterministic keyword router, Multinomial Naive Bayes, Logistic Regression, and Linear SVM via optional `--extra classical`) are implemented and evaluated via 5-fold group-aware CV on the 510-row `train+dev` supported pool (`pilot_test` kept sealed). **All scores are uncalibrated and provisional on synthetic unreviewed data.** Embeddings, neural heads, calibration, OOD/abstention, retrieval, argument extraction, sandbox DB, API server, ONNX export, and UI are **not yet implemented**.
+> **Current Status (Phase 5 Expanded Dataset Engineering — `dataset-v1.0-draft`, Human Review Pending):**  
+> Preserves Phase 3 (`pilot-v0.1`, 900 synthetic unreviewed records) and Phase 4 classical ML baselines (`docs/baseline_report_phase4.md`, provisional uncalibrated CV) intact. Adds **schema v1.1.0** with lineage/exposure/completeness tracking, deterministic expanded dataset builder (`configs/dataset_v1.yaml` + `src/toolselect/dataset_builder.py`), intentional 3-tier class imbalance, **template-family & union-find connected-component 5-way splitting** (`train`/`dev`/`calibration`/`policy`/`test`), **code-enforced split-role guards**, strengthened catalog/dataset/threshold-sweep contamination auditing, a genuine **human-review batch/ledger workflow** (`src/toolselect/review.py`), and an **independent human-authored challenge-set protocol** (`src/toolselect/challenge.py`, status: `pending_human_contributions`). **Zero records are currently human-authored or independently human-reviewed.** Embeddings, neural heads, calibration, OOD/abstention, retrieval, argument extraction, sandbox DB, API server, ONNX export, and UI are **not yet implemented**.
 
-See [docs/baseline_report_phase4.md](docs/baseline_report_phase4.md) for the actual provisional baseline comparison, slice metrics, confusion analysis, non-supported diagnostic, and CPU/RAM benchmarks.
+See [docs/dataset_card_v1.md](docs/dataset_card_v1.md), [docs/review_workflow.md](docs/review_workflow.md), [docs/challenge_set_protocol.md](docs/challenge_set_protocol.md), and [docs/baseline_report_phase4.md](docs/baseline_report_phase4.md) for measured audits, protocols, and provisional baselines.
 
 ## Problem Statement
 
@@ -153,7 +153,8 @@ uv run pytest
 | 2 | Versioned 30-tool catalog, schemas, risk/permission metadata, labeling guide | Complete (local) |
 | 3 | Validated pilot dataset (~500–1,000 examples) & group-aware splits | Complete (900 synthetic unreviewed drafts) |
 | 4 | Classical baselines (keyword, TF-IDF + NB / LogReg / Linear SVM) | Complete (provisional uncalibrated pilot CV; `pilot_test` sealed) |
-| 5–9 | Expanded dataset, frozen MiniLM embeddings, MLP, calibration, OOD/abstention | Planned |
+| 5 | Expanded dataset engineering, review workflow, challenge protocol & 5-way splits | Engineering complete (`dataset-v1.0-draft`, human review & challenge set PENDING) |
+| 6–9 | Frozen MiniLM embeddings, MLP, calibration, OOD/abstention | Planned |
 | 10–12 | Dynamic retrieval/ranker, argument extraction, SQLite sandbox | Planned |
 | 13–15 | FastAPI service, ONNX CPU optimization, frozen evaluation & ablations | Planned |
 | 16–19 | React/TS workbench, monitoring, optional MCP, public dry-run demo | Planned |

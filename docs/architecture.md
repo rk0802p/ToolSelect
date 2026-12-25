@@ -1,6 +1,6 @@
 # ToolSelect Architecture Overview
 
-> **Status:** Design blueprint at Phase 4. Configuration loading, scoped logging, the canonical 30-tool catalog validator (with bundled wheel resource), annotation guidelines, the 900-example synthetic pilot dataset pipeline (validation, dedup, group-aware splitting), and Phase 4 classical baselines (keyword, TF-IDF + NB / Logistic Regression / Linear SVM, uncalibrated provisional CV evaluation) are implemented today. Embeddings, neural heads, calibration, OOD policy, retrieval, sandbox, API, ONNX, and UI components below are **planned future phases**.
+> **Status:** Design blueprint at Phase 5. Configuration loading, scoped logging, the canonical 30-tool catalog validator (with bundled wheel resource), annotation guidelines, the preserved 900-example pilot (`pilot-v0.1`), Phase 4 classical baselines (uncalibrated provisional CV), and Phase 5 expanded dataset engineering (`dataset-v1.0-draft`, schema `1.1.0`, contamination audits, connected-component 5-way splits, code-enforced split-role guards, human-review workflow, and pending human challenge protocol) are implemented today. **Human review and independent human-authored challenge collection are still PENDING.** Embeddings, neural heads, calibration, OOD policy, retrieval, sandbox, API, ONNX, and UI components below are **planned future phases**.
 
 ## High-Level Pipeline
 
@@ -30,8 +30,8 @@ flowchart TD
 | `src/toolselect/cli.py` | Implemented (Phases 1–3) | CLI (`info`, `check-config`, catalog & dataset commands) |
 | `catalog/tools_v1.json` & `src/toolselect/catalog.py` | Implemented (Phase 2; wheel-bundled Phase 3) | Canonical 30-tool definitions, JSON Schema validation, SHA-256 hashing, MCP export |
 | `docs/annotation_guidelines.md` | Implemented (Phases 2–3) | Labeling rules, provenance vs review status, boundary table |
-| `data/pilot/*`, `src/toolselect/{dataset,dedup,splits}.py` | Implemented (Phase 3) | 900-row pilot JSONL, schema/catalog validation, dedup audit, group-aware splits, dataset card |
-| Expanded dataset | Planned (Phase 5) | ~8,400 reviewed examples, 5-role splits, independent human challenge test set |
+| `data/pilot/*`, `src/toolselect/{dataset,dedup,splits}.py` | Implemented (Phase 3; extended Phase 5) | Schema v1.0.0/v1.1.0 validation, lineage, contamination audits, union-find components, 5-way splits & role guards |
+| Expanded dataset & workflows | Implemented (Phase 5, **draft/unreviewed**) | `dataset_builder.py`, `review.py`, `challenge.py`, `configs/dataset_v1.yaml`, `data/v1_draft/*`, `data/challenge/manifest.json` (human review & challenge PENDING) |
 | Classical baselines | Implemented (Phase 4) | Keyword, TF-IDF + NB / Logistic Regression / Linear SVM (`baselines.py`, `evaluation.py`, `experiments.py`) |
 | Embeddings & neural heads | Planned (Phases 6–7) | Cached float32 MiniLM features, dense linear/MLP classifiers |
 | Calibration & policy | Planned (Phases 8–9) | Separate calibration/policy splits, OOD/ambiguity abstention |

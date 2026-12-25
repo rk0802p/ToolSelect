@@ -32,10 +32,11 @@ from toolselect.catalog import (
     _is_value_compatible_with_type,
 )
 
-SUPPORTED_DATASET_SCHEMA_VERSIONS: Final[tuple[str, ...]] = ("1.0.0",)
+SUPPORTED_DATASET_SCHEMA_VERSIONS: Final[tuple[str, ...]] = ("1.0.0", "1.1.0")
 
 _EXAMPLE_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9_-]{2,63}$")
 _GROUP_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9_-]{2,80}$")
+_LINEAGE_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9._:-]{2,95}$")
 _TOOL_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
 _TAG_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9_]{1,47}$")
 _DATASET_VER_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9._-]{1,47}$")
@@ -72,6 +73,17 @@ METADATA_FIELDS: Final[tuple[str, ...]] = (
     "review_status",
     "annotator_confidence",
     "notes",
+    # Schema v1.1.0 optional metadata / lineage fields (excluded from v1.0.0 canonical JSON)
+    "annotation_completeness",
+    "annotation_uncertainty",
+    "human_authored",
+    "parent_example_id",
+    "template_family_id",
+    "generation_run_id",
+    "contrast_relation",
+    "evaluation_exposure",
+    "revision",
+    "review_history_count",
 )
 
 
@@ -139,9 +151,31 @@ class ReviewStatus(StrEnum):
 
     UNREVIEWED = "unreviewed"
     NEEDS_REVIEW = "needs_review"
+    PENDING_REVIEW = "pending_review"
+    ACCEPTED = "accepted"
     APPROVED = "approved"
     CORRECTED = "corrected"
     REJECTED = "rejected"
+    REQUIRES_ADJUDICATION = "requires_adjudication"
+
+
+class AnnotationCompleteness(StrEnum):
+    """Distinguishes unannotated arguments from absent user-provided arguments."""
+
+    COMPLETE = "complete"
+    PARTIAL_ARGS = "partial_args"
+    UNANNOTATED_ARGS = "unannotated_args"
+    NOT_APPLICABLE = "not_applicable"
+
+
+class ContrastRelation(StrEnum):
+    """Relationship kind inside a ``contrast_group_id`` cluster."""
+
+    MINIMAL_PAIR = "minimal_pair"
+    NEGATION_FLIP = "negation_flip"
+    ACTION_FLIP = "action_flip"
+    BOUNDARY_OOD = "boundary_ood"
+    ARGUMENT_OMISSION = "argument_omission"
 
 
 class AnnotatorConfidence(StrEnum):
@@ -274,6 +308,18 @@ class DatasetRecord(BaseModel):
     review_status: ReviewStatus = ReviewStatus.UNREVIEWED
     annotator_confidence: AnnotatorConfidence = AnnotatorConfidence.HIGH
     notes: str | None = None
+
+    # Schema v1.1.0 optional metadata / lineage fields (defaulted for v1.0.0 compatibility)
+    annotation_completeness: AnnotationCompleteness | None = None
+    annotation_uncertainty: str | None = None
+    human_authored: bool = False
+    parent_example_id: str | None = None
+    template_family_id: str | None = None
+    generation_run_id: str | None = None
+    contrast_relation: ContrastRelation | None = None
+    evaluation_exposure: tuple[str, ...] = ()
+    revision: int = Field(default=1, ge=1)
+    review_history_count: int = Field(default=0, ge=0)
 
     @field_validator("example_id")
     @classmethod
@@ -410,6 +456,44 @@ class DatasetRecord(BaseModel):
         stripped = value.strip()
         return stripped or None
 
+    @field_validator("annotation_uncertainty")
+    @classmethod
+    def _check_uncertainty(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        return stripped or None
+
+    @field_validator("parent_example_id")
+    @classmethod
+    def _check_parent_example_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not _EXAMPLE_ID_RE.match(value):
+            raise ValueError(f"Invalid parent_example_id {value!r}; expected lowercase slug.")
+        return value
+
+    @field_validator("template_family_id", "generation_run_id")
+    @classmethod
+    def _check_lineage_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not _LINEAGE_ID_RE.match(value):
+            raise ValueError(f"Invalid lineage identifier {value!r}.")
+        return value
+
+    @field_validator("evaluation_exposure")
+    @classmethod
+    def _check_evaluation_exposure(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        cleaned: set[str] = set()
+        for entry in value:
+            if not _LINEAGE_ID_RE.match(entry):
+                raise ValueError(f"Invalid evaluation_exposure tag {entry!r}.")
+            if entry in cleaned:
+                raise ValueError(f"Duplicate evaluation_exposure tag {entry!r}.")
+            cleaned.add(entry)
+        return tuple(sorted(cleaned))
+
     @model_validator(mode="after")
     def _validate_label_decision_consistency(self) -> DatasetRecord:
         expected_decision = LABEL_TO_DECISION[self.label_type]
@@ -486,17 +570,33 @@ class DatasetRecord(BaseModel):
                 f"'adversarial', or 'challenge', got {self.difficulty.value!r}."
             )
 
-        if self.source is ProvenanceSource.HUMAN_AUTHORED and (
-            self.review_status is ReviewStatus.UNREVIEWED
+        if self.human_authored and self.source is not ProvenanceSource.HUMAN_AUTHORED:
+            raise ValueError(
+                "human_authored=true requires source='human_authored' "
+                f"(got source={self.source.value!r})."
+            )
+        if (
+            self.schema_version != "1.0.0"
+            and self.source is ProvenanceSource.HUMAN_AUTHORED
+            and not self.human_authored
         ):
-            # Allowed: a human author may draft unreviewed items pending peer review.
-            pass
+            raise ValueError(
+                "source='human_authored' requires human_authored=true in schema v1.1.0+."
+            )
+        if self.parent_example_id is not None and self.parent_example_id == self.example_id:
+            raise ValueError("parent_example_id must not equal example_id.")
+        if self.contrast_relation is not None and self.contrast_group_id is None:
+            raise ValueError("contrast_relation requires contrast_group_id to be set.")
 
         return self
 
     def to_canonical_dict(self) -> dict[str, Any]:
-        """Serialize deterministically for JSONL output and SHA-256 hashing."""
-        return {
+        """Serialize deterministically for JSONL output and SHA-256 hashing.
+
+        Records with ``schema_version == '1.0.0'`` omit v1.1.0 extension fields so
+        historical Phase 3/4 hashes (such as ``pilot-v0.1``) remain bit-identical.
+        """
+        payload: dict[str, Any] = {
             "example_id": self.example_id,
             "schema_version": self.schema_version,
             "dataset_version": self.dataset_version,
@@ -522,6 +622,28 @@ class DatasetRecord(BaseModel):
             "annotator_confidence": self.annotator_confidence.value,
             "notes": self.notes,
         }
+        if self.schema_version != "1.0.0":
+            payload.update(
+                {
+                    "annotation_completeness": (
+                        self.annotation_completeness.value
+                        if self.annotation_completeness is not None
+                        else None
+                    ),
+                    "annotation_uncertainty": self.annotation_uncertainty,
+                    "human_authored": self.human_authored,
+                    "parent_example_id": self.parent_example_id,
+                    "template_family_id": self.template_family_id,
+                    "generation_run_id": self.generation_run_id,
+                    "contrast_relation": (
+                        self.contrast_relation.value if self.contrast_relation is not None else None
+                    ),
+                    "evaluation_exposure": list(self.evaluation_exposure),
+                    "revision": self.revision,
+                    "review_history_count": self.review_history_count,
+                }
+            )
+        return payload
 
 
 def extract_model_inputs(record: DatasetRecord) -> dict[str, str | None]:
@@ -816,7 +938,21 @@ def compute_dataset_stats(
 
     all_tools_dict = {tid: tool_counts.get(tid, 0) for tid in catalog.tool_ids}
     missing_tools = [tid for tid, count in all_tools_dict.items() if count == 0]
+    nonzero_tool_counts = [c for c in all_tools_dict.values() if c > 0]
+    imbalance_ratio = (
+        round(max(nonzero_tool_counts) / min(nonzero_tool_counts), 4)
+        if nonzero_tool_counts
+        else 0.0
+    )
     dataset_versions = sorted({r.dataset_version for r in records})
+    human_authored_count = sum(1 for r in records if r.human_authored)
+    completeness_counts = Counter(
+        r.annotation_completeness.value if r.annotation_completeness is not None else "unspecified"
+        for r in records
+    )
+    exposed_count = sum(1 for r in records if r.evaluation_exposure)
+    lineage_from_parent = sum(1 for r in records if r.parent_example_id is not None)
+    sorted_tool_counts = sorted(all_tools_dict.items(), key=lambda kv: (-kv[1], kv[0]))
 
     return {
         "dataset_versions": dataset_versions,
@@ -828,6 +964,21 @@ def compute_dataset_stats(
         "supported_tool_examples": sum(tool_counts.values()),
         "covered_tool_count": len(catalog.tool_ids) - len(missing_tools),
         "missing_tools": missing_tools,
+        "human_authored_count": human_authored_count,
+        "synthetic_or_non_human_count": len(records) - human_authored_count,
+        "exposed_record_count": exposed_count,
+        "with_parent_lineage_count": lineage_from_parent,
+        "class_imbalance": {
+            "min_tool_support": min(nonzero_tool_counts) if nonzero_tool_counts else 0,
+            "max_tool_support": max(nonzero_tool_counts) if nonzero_tool_counts else 0,
+            "max_to_min_ratio": imbalance_ratio,
+            "most_frequent_tools": [
+                {"tool_id": tid, "count": cnt} for tid, cnt in sorted_tool_counts[:5]
+            ],
+            "rarest_tools": [
+                {"tool_id": tid, "count": cnt} for tid, cnt in sorted_tool_counts[-5:]
+            ],
+        },
         "unique_group_count": len(group_sizes),
         "examples_per_group": _summary_int(size_values),
         "word_length": _summary_int(word_lengths),
@@ -838,6 +989,7 @@ def compute_dataset_stats(
         "difficulty_counts": dict(sorted(difficulty_counts.items())),
         "source_counts": dict(sorted(source_counts.items())),
         "review_status_counts": dict(sorted(review_counts.items())),
+        "annotation_completeness_counts": dict(sorted(completeness_counts.items())),
         "slice_tag_counts": dict(sorted(slice_counts.items())),
         "confusion_pair_counts": dict(sorted(pair_counts.items())),
         "tool_counts": all_tools_dict,

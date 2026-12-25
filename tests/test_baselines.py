@@ -259,7 +259,9 @@ def test_sealed_pilot_test_and_group_fold_separation() -> None:
     records = load_and_validate_dataset(PILOT_PATH, cat)
     manifest = load_split_manifest(SPLIT_PATH)
 
-    with pytest.raises(ValueError, match="Sealed splits cannot be included"):
+    from toolselect.splits import SplitRoleViolationError
+
+    with pytest.raises(SplitRoleViolationError, match="Split-role violation"):
         select_split_records(
             records,
             manifest,

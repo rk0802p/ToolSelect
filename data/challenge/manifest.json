@@ -1,0 +1,16 @@
+{
+  "manifest_version": "1.0.0",
+  "challenge_set_id": "human-challenge-v1",
+  "status": "pending_human_contributions",
+  "catalog_id": "toolselect-enterprise-ops",
+  "catalog_version": "1.0.0",
+  "catalog_hash": "9e210a32100c99f61d9b2b45ffc762f5abe1bb2ba65d74f73cd9cab2611205ae",
+  "target_size_min": 300,
+  "target_size_max": 500,
+  "record_count": 0,
+  "human_authored_count": 0,
+  "double_validated_count": 0,
+  "data_file_tracked": false,
+  "gold_access_policy": "Isolated from training, prompt construction, threshold selection, and development debugging.",
+  "notes": "No independent human-authored challenge examples have been collected yet. Infrastructure, schema, neutral contributor brief generator, validation, and overlap auditing are ready; AI-generated examples are strictly prohibited from substituting for this audit set."
+}

@@ -17,6 +17,9 @@ import hashlib
 import json
 import random
 from collections import Counter, defaultdict
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final
 
@@ -24,15 +27,118 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from toolselect.catalog import ToolCatalog
 from toolselect.dataset import DatasetRecord, LabelType, compute_dataset_hash
-from toolselect.dedup import exact_text_key, normalize_text
+from toolselect.dedup import build_group_components, exact_text_key, normalize_text
 
 SUPPORTED_SPLIT_MANIFEST_VERSION: Final[str] = "1.0.0"
 SPLIT_ALGORITHM_NAME: Final[str] = "greedy_stratified_group_assignment_v1"
+FIVE_WAY_SPLIT_ALGORITHM_NAME: Final[str] = "greedy_stratified_component_5way_v1"
 KFOLD_ALGORITHM_NAME: Final[str] = "greedy_stratified_group_kfold_v1"
+
+DEFAULT_FIVE_WAY_RATIOS: Final[dict[str, float]] = {
+    "train": 0.60,
+    "dev": 0.10,
+    "calibration": 0.10,
+    "policy": 0.10,
+    "test": 0.10,
+}
 
 
 class SplitError(ValueError):
     """Raised when splitting fails or a split manifest fails verification."""
+
+
+class SplitRoleViolationError(PermissionError):
+    """Raised when code attempts to misuse a protected evaluation split."""
+
+
+class SplitRole(StrEnum):
+    """Authoritative purpose of each dataset partition."""
+
+    TRAIN = "train"
+    DEV = "dev"
+    CALIBRATION = "calibration"
+    POLICY = "policy"
+    TEST = "test"
+    PILOT_TEST = "pilot_test"
+    CHALLENGE = "challenge"
+
+
+# Explicit split-role access policy enforced in code (not documentation alone).
+ALLOWED_SPLITS_BY_OPERATION: Final[dict[str, frozenset[str]]] = {
+    "fit_model": frozenset({SplitRole.TRAIN.value}),
+    "fit_preprocessor": frozenset({SplitRole.TRAIN.value}),
+    "model_selection": frozenset({SplitRole.DEV.value}),
+    "error_analysis": frozenset({SplitRole.DEV.value}),
+    "fit_calibration": frozenset({SplitRole.CALIBRATION.value}),
+    "select_thresholds": frozenset({SplitRole.POLICY.value}),
+    "final_evaluation": frozenset({SplitRole.TEST.value, SplitRole.PILOT_TEST.value}),
+    "challenge_audit": frozenset({SplitRole.CHALLENGE.value}),
+}
+
+
+def guard_split_access(
+    split_names: Sequence[str],
+    operation: str,
+    *,
+    manifest_hash: str | None = None,
+    allow_pilot_cv: bool = False,
+    allow_final_eval: bool = False,
+    allow_challenge_eval: bool = False,
+    authorization_reason: str | None = None,
+    access_log_path: str | Path | None = None,
+) -> None:
+    """Enforce split-role isolation and log authorized final/challenge evaluations.
+
+    Raises:
+        SplitRoleViolationError: If any requested split is prohibited for ``operation``
+            or required explicit authorization is missing.
+    """
+    if operation not in ALLOWED_SPLITS_BY_OPERATION:
+        raise SplitRoleViolationError(f"Unknown split operation {operation!r}.")
+    allowed = set(ALLOWED_SPLITS_BY_OPERATION[operation])
+
+    # Explicit Phase 4 pilot CV compatibility: train+dev pool ONLY, never protected splits.
+    if allow_pilot_cv and operation in ("fit_model", "fit_preprocessor", "model_selection"):
+        allowed = {SplitRole.TRAIN.value, SplitRole.DEV.value}
+
+    requested = list(dict.fromkeys(split_names))
+    if not requested:
+        raise SplitRoleViolationError(f"Operation {operation!r} requested zero splits.")
+
+    disallowed = [s for s in requested if s not in allowed]
+    if disallowed:
+        raise SplitRoleViolationError(
+            f"Split-role violation: operation {operation!r} is NOT permitted on split(s) "
+            f"{disallowed}. Allowed: {sorted(allowed)}."
+        )
+
+    if operation == "final_evaluation" and (
+        not allow_final_eval or not (authorization_reason and authorization_reason.strip())
+    ):
+        raise SplitRoleViolationError(
+            "Final evaluation on 'test'/'pilot_test' requires allow_final_eval=True and "
+            "a non-empty authorization_reason."
+        )
+    if operation == "challenge_audit" and (
+        not allow_challenge_eval or not (authorization_reason and authorization_reason.strip())
+    ):
+        raise SplitRoleViolationError(
+            "Challenge audit requires allow_challenge_eval=True and a non-empty "
+            "authorization_reason."
+        )
+
+    if access_log_path is not None and operation in ("final_evaluation", "challenge_audit"):
+        log_path = Path(access_log_path)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        entry = {
+            "timestamp_utc": datetime.now(UTC).isoformat(),
+            "operation": operation,
+            "splits": requested,
+            "manifest_hash": manifest_hash,
+            "authorization_reason": authorization_reason.strip() if authorization_reason else None,
+        }
+        with log_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, sort_keys=True) + "\n")
 
 
 class SplitManifest(BaseModel):
@@ -185,15 +291,19 @@ def _assign_groups_greedy(
     split_names: list[str],
     target_ratios: dict[str, float],
     seed: int,
+    *,
+    unit_map: Mapping[str, str] | None = None,
+    exclude_unit_splits: Mapping[str, frozenset[str]] | None = None,
 ) -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
-    """Deterministically assign groups to splits minimizing stratified deviation."""
+    """Deterministically assign atomic units (groups or components) to splits."""
     grouped: dict[str, list[DatasetRecord]] = defaultdict(list)
     for rec in records:
-        grouped[rec.group_id].append(rec)
+        unit_id = unit_map[rec.example_id] if unit_map is not None else rec.group_id
+        grouped[unit_id].append(rec)
 
     rng = random.Random(seed)
-    group_ids = sorted(grouped)
-    rng.shuffle(group_ids)
+    unit_ids = sorted(grouped)
+    rng.shuffle(unit_ids)
 
     total_examples = len(records)
     total_labels = Counter(r.label_type.value for r in records)
@@ -205,31 +315,38 @@ def _assign_groups_greedy(
     )
     total_domains = Counter(r.domain for r in records)
 
-    # Sort rarest-tool / largest groups first while keeping seeded tie-break order.
-    def _group_priority(gid: str) -> tuple[int, int]:
-        g_recs = grouped[gid]
+    # Sort constrained units first, then rarest-tool / largest units.
+    def _group_priority(uid: str) -> tuple[int, int, int]:
+        g_recs = grouped[uid]
         _, g_tools, _ = _group_strata(g_recs)
+        excluded_count = (
+            len(exclude_unit_splits.get(uid, frozenset())) if exclude_unit_splits else 0
+        )
         min_tool_freq = min((total_tools[t] for t in g_tools), default=total_examples)
-        return (min_tool_freq, -len(g_recs))
+        return (-excluded_count, min_tool_freq, -len(g_recs))
 
-    ordered_groups = sorted(group_ids, key=_group_priority)
+    ordered_groups = sorted(unit_ids, key=_group_priority)
 
     split_totals = dict.fromkeys(split_names, 0)
     split_labels: dict[str, Counter[str]] = {s: Counter() for s in split_names}
     split_tools: dict[str, Counter[str]] = {s: Counter() for s in split_names}
     split_domains: dict[str, Counter[str]] = {s: Counter() for s in split_names}
     split_eids: dict[str, list[str]] = {s: [] for s in split_names}
-    split_gids: dict[str, list[str]] = {s: [] for s in split_names}
+    split_gids: dict[str, set[str]] = {s: set() for s in split_names}
 
-    for gid in ordered_groups:
-        g_recs = grouped[gid]
+    for uid in ordered_groups:
+        g_recs = grouped[uid]
         g_size = len(g_recs)
         g_labels, g_tools, g_domains = _group_strata(g_recs)
+        banned = exclude_unit_splits.get(uid, frozenset()) if exclude_unit_splits else frozenset()
+        candidate_splits = [s for s in split_names if s not in banned]
+        if not candidate_splits:
+            raise SplitError(f"Atomic unit {uid!r} is excluded from all splits {split_names}.")
 
-        best_split = split_names[0]
+        best_split = candidate_splits[0]
         best_cost = float("inf")
 
-        for sname in split_names:
+        for sname in candidate_splits:
             ratio = target_ratios[sname]
             # 1. Global size deviation delta
             target_n = total_examples * ratio
@@ -272,7 +389,7 @@ def _assign_groups_greedy(
         split_labels[best_split].update(g_labels)
         split_tools[best_split].update(g_tools)
         split_domains[best_split].update(g_domains)
-        split_gids[best_split].append(gid)
+        split_gids[best_split].update(r.group_id for r in g_recs)
         split_eids[best_split].extend(r.example_id for r in g_recs)
 
     return (
@@ -335,6 +452,129 @@ def create_group_splits(
     )
 
 
+def create_five_way_splits(
+    records: list[DatasetRecord] | tuple[DatasetRecord, ...],
+    catalog: ToolCatalog,
+    *,
+    target_ratios: dict[str, float] | None = None,
+    seed: int = 42,
+    exclude_exposed_from_test: bool = True,
+) -> SplitManifest:
+    """Create deterministic 5-way component-aware splits (train/dev/cal/policy/test).
+
+    Unifies connected components over ``group_id``, ``contrast_group_id``, and
+    ``parent_example_id`` so no related scenarios or contrastive pairs cross
+    split boundaries. Records previously exposed in ``pilot_test`` or the owner
+    review sample are hard-excluded from the new ``test`` partition.
+    """
+    if not records:
+        raise SplitError("Cannot split an empty dataset.")
+    ratios = dict(target_ratios) if target_ratios is not None else dict(DEFAULT_FIVE_WAY_RATIOS)
+    expected_keys = {"train", "dev", "calibration", "policy", "test"}
+    if set(ratios) != expected_keys:
+        raise SplitError(
+            f"Five-way splits require keys {sorted(expected_keys)}, got {sorted(ratios)}."
+        )
+    if any(r <= 0.0 for r in ratios.values()) or abs(sum(ratios.values()) - 1.0) > 1e-6:
+        raise SplitError("Five-way split ratios must be positive and sum to 1.0.")
+
+    ordered_records = sorted(records, key=lambda r: r.example_id)
+    dataset_versions = {r.dataset_version for r in ordered_records}
+    if len(dataset_versions) != 1:
+        raise SplitError(f"Dataset must have one dataset_version, got {sorted(dataset_versions)}.")
+    dataset_version = next(iter(dataset_versions))
+
+    comp_map = build_group_components(
+        ordered_records, include_contrast_groups=True, include_parent_lineage=True
+    )
+    exclude_map: dict[str, set[str]] = defaultdict(set)
+    if exclude_exposed_from_test:
+        for rec in ordered_records:
+            if any(
+                ("pilot_test" in tag or "review_sample" in tag or "exposed" in tag)
+                for tag in rec.evaluation_exposure
+            ):
+                exclude_map[comp_map[rec.example_id]].add("test")
+    frozen_exclude = {k: frozenset(v) for k, v in exclude_map.items()}
+
+    unique_components = set(comp_map.values())
+    if len(unique_components) < 5:
+        raise SplitError(
+            f"Dataset has only {len(unique_components)} connected component(s) for 5 splits."
+        )
+
+    split_names = list(ratios)
+    split_eids, split_gids = _assign_groups_greedy(
+        ordered_records,
+        split_names,
+        ratios,
+        seed,
+        unit_map=comp_map,
+        exclude_unit_splits=frozen_exclude,
+    )
+    summary = _build_split_summary(ordered_records, catalog, ratios, split_eids, split_gids)
+    summary["connected_component_count"] = len(unique_components)
+    summary["exposed_units_excluded_from_test"] = sum(
+        1 for banned in frozen_exclude.values() if "test" in banned
+    )
+    summary["test_exposed_record_count"] = sum(
+        1
+        for r in ordered_records
+        if r.example_id in set(split_eids["test"])
+        and any(
+            ("pilot_test" in tag or "review_sample" in tag or "exposed" in tag)
+            for tag in r.evaluation_exposure
+        )
+    )
+
+    return SplitManifest(
+        dataset_version=dataset_version,
+        dataset_hash=compute_dataset_hash(ordered_records),
+        catalog_id=catalog.catalog_id,
+        catalog_version=catalog.catalog_version,
+        catalog_hash=catalog.content_hash(),
+        algorithm=FIVE_WAY_SPLIT_ALGORITHM_NAME,
+        seed=seed,
+        target_ratios=ratios,
+        split_example_ids=split_eids,
+        split_group_ids=split_gids,
+        summary=summary,
+    )
+
+
+def load_verified_split_subset(
+    records: Sequence[DatasetRecord],
+    manifest: SplitManifest,
+    catalog: ToolCatalog,
+    split_name: str,
+    operation: str,
+    *,
+    allow_pilot_cv: bool = False,
+    allow_final_eval: bool = False,
+    allow_challenge_eval: bool = False,
+    authorization_reason: str | None = None,
+    access_log_path: str | Path | None = None,
+) -> list[DatasetRecord]:
+    """Verify manifest integrity, enforce split role, and return split records."""
+    guard_split_access(
+        [split_name],
+        operation,
+        manifest_hash=manifest.content_hash(),
+        allow_pilot_cv=allow_pilot_cv,
+        allow_final_eval=allow_final_eval,
+        allow_challenge_eval=allow_challenge_eval,
+        authorization_reason=authorization_reason,
+        access_log_path=access_log_path,
+    )
+    errors = verify_split_manifest(manifest, records, catalog)
+    if errors:
+        raise SplitError("Split manifest verification failed:\n  " + "\n  ".join(errors))
+    if split_name not in manifest.split_example_ids:
+        raise SplitError(f"Split {split_name!r} not present in manifest.")
+    wanted = set(manifest.split_example_ids[split_name])
+    return sorted((r for r in records if r.example_id in wanted), key=lambda r: r.example_id)
+
+
 def assign_group_kfold(
     records: list[DatasetRecord] | tuple[DatasetRecord, ...],
     *,
@@ -361,6 +601,8 @@ def verify_split_manifest(
     *,
     require_no_missing_labels: bool = False,
     require_no_missing_tools: bool = False,
+    check_contrastive_isolation: bool = False,
+    check_exposure_isolation: bool = False,
 ) -> list[str]:
     """Verify hash alignment, exhaustiveness, zero group/text leakage, and coverage."""
     errors: list[str] = []
@@ -452,6 +694,33 @@ def verify_split_manifest(
         missing_tools = manifest.summary.get("missing_tools_by_split", {})
         if missing_tools:
             errors.append(f"Splits missing supported tool(s): {missing_tools}.")
+
+    if check_contrastive_isolation:
+        contrast_splits: dict[str, set[str]] = defaultdict(set)
+        for rec in records:
+            if rec.contrast_group_id and rec.example_id in id_to_split:
+                contrast_splits[rec.contrast_group_id].add(id_to_split[rec.example_id])
+        spanning = {cid: sorted(sp) for cid, sp in contrast_splits.items() if len(sp) > 1}
+        if spanning:
+            errors.append(
+                f"Contrastive group(s) span multiple splits: {dict(sorted(spanning.items()))}."
+            )
+
+    if check_exposure_isolation and "test" in manifest.split_example_ids:
+        test_ids = set(manifest.split_example_ids["test"])
+        exposed_in_test = [
+            r.example_id
+            for r in records
+            if r.example_id in test_ids
+            and any(
+                ("pilot_test" in tag or "review_sample" in tag or "exposed" in tag)
+                for tag in r.evaluation_exposure
+            )
+        ]
+        if exposed_in_test:
+            errors.append(
+                f"Previously exposed record(s) leaked into 'test' split: {exposed_in_test[:10]}."
+            )
 
     return errors
 

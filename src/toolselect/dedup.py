@@ -14,9 +14,11 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Final
 
+from toolselect.catalog import ToolCatalog
 from toolselect.dataset import DatasetRecord
 
 _WS_RE: Final[re.Pattern[str]] = re.compile(r"\s+")
@@ -457,3 +459,326 @@ def audit_duplicates(
         review_cross_group_conflicting_label=tuple(review_conflicting),
         template_clusters=tuple(template_clusters),
     )
+
+
+def build_group_components(
+    records: Sequence[DatasetRecord],
+    *,
+    include_contrast_groups: bool = True,
+    include_parent_lineage: bool = True,
+) -> dict[str, str]:
+    """Build deterministic connected-component IDs via union-find.
+
+    Any records sharing a ``group_id``, ``contrast_group_id`` (when enabled),
+    or ``parent_example_id`` lineage link (when enabled) are assigned to the
+    exact same atomic component ID so splitting never breaks related families.
+
+    Returns a mapping ``{example_id: component_id}``.
+    """
+    parent: dict[str, str] = {}
+
+    def _find(x: str) -> str:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def _union(a: str, b: str) -> None:
+        ra, rb = _find(a), _find(b)
+        if ra == rb:
+            return
+        if ra < rb:
+            parent[rb] = ra
+        else:
+            parent[ra] = rb
+
+    ordered = sorted(records, key=lambda r: r.example_id)
+    by_id = {r.example_id: r for r in ordered}
+    for rec in ordered:
+        parent[rec.example_id] = rec.example_id
+
+    by_group: dict[str, str] = {}
+    by_contrast: dict[str, str] = {}
+    for rec in ordered:
+        first_g = by_group.get(rec.group_id)
+        if first_g is None:
+            by_group[rec.group_id] = rec.example_id
+        else:
+            _union(first_g, rec.example_id)
+
+        if include_contrast_groups and rec.contrast_group_id is not None:
+            first_c = by_contrast.get(rec.contrast_group_id)
+            if first_c is None:
+                by_contrast[rec.contrast_group_id] = rec.example_id
+            else:
+                _union(first_c, rec.example_id)
+
+        if (
+            include_parent_lineage
+            and rec.parent_example_id is not None
+            and rec.parent_example_id in by_id
+        ):
+            _union(rec.parent_example_id, rec.example_id)
+
+    roots: dict[str, list[str]] = defaultdict(list)
+    for rec in ordered:
+        roots[_find(rec.example_id)].append(rec.example_id)
+
+    component_map: dict[str, str] = {}
+    for root in sorted(roots):
+        comp_id = f"cmp_{root}"
+        for eid in roots[root]:
+            component_map[eid] = comp_id
+    return component_map
+
+
+def sweep_near_duplicate_thresholds(
+    records: Sequence[DatasetRecord],
+    *,
+    ngram_size: int = 4,
+    thresholds: Sequence[float] = (0.50, 0.60, 0.70, 0.78, 0.85, 0.90),
+    max_posting_fraction: float = 0.20,
+) -> dict[str, object]:
+    """Score inverted-index candidates ONCE and report counts across thresholds."""
+    ordered = sorted(records, key=lambda r: r.example_id)
+    n = len(ordered)
+    min_thr = min(thresholds)
+    norm_texts = [normalize_text(r.text) for r in ordered]
+    ngram_sets = [char_ngrams(nt, ngram_size) for nt in norm_texts]
+    labels_list = [label_signature(r) for r in ordered]
+
+    posting: dict[str, list[int]] = defaultdict(list)
+    for idx, grams in enumerate(ngram_sets):
+        for g in grams:
+            posting[g].append(idx)
+
+    max_post = max(2, int(n * max_posting_fraction))
+    shared_counts: dict[tuple[int, int], int] = defaultdict(int)
+    for idxs in posting.values():
+        if len(idxs) < 2 or len(idxs) > max_post:
+            continue
+        for pa in range(len(idxs)):
+            i = idxs[pa]
+            for pb in range(pa + 1, len(idxs)):
+                shared_counts[(i, idxs[pb])] += 1
+
+    scored: list[tuple[float, bool, bool, bool]] = []
+    for (i, j), shared in shared_counts.items():
+        if norm_texts[i] == norm_texts[j]:
+            continue
+        denom = max(len(ngram_sets[i]), len(ngram_sets[j]), 1)
+        if shared / denom < min_thr * 0.45:
+            continue
+        sim = jaccard_similarity(ngram_sets[i], ngram_sets[j])
+        if sim < min_thr:
+            continue
+        rec_a, rec_b = ordered[i], ordered[j]
+        same_g = rec_a.group_id == rec_b.group_id
+        same_l = labels_list[i] == labels_list[j]
+        same_c = (
+            rec_a.contrast_group_id is not None
+            and rec_a.contrast_group_id == rec_b.contrast_group_id
+        )
+        scored.append((sim, same_g, same_l, same_c))
+
+    rows: list[dict[str, object]] = []
+    for thr in sorted(thresholds):
+        same_group_same_label = 0
+        contrastive = 0
+        cross_same = 0
+        cross_diff = 0
+        for sim, same_g, same_l, same_c in scored:
+            if sim < thr:
+                continue
+            if same_g and same_l:
+                same_group_same_label += 1
+            elif same_c and not same_l:
+                contrastive += 1
+            elif same_l:
+                cross_same += 1
+            else:
+                cross_diff += 1
+        rows.append(
+            {
+                "threshold": thr,
+                "same_group_same_label": same_group_same_label,
+                "intentional_contrastive": contrastive,
+                "cross_group_same_label": cross_same,
+                "cross_group_conflicting_label": cross_diff,
+                "total_flagged": (same_group_same_label + contrastive + cross_same + cross_diff),
+            }
+        )
+    return {
+        "record_count": n,
+        "ngram_size": ngram_size,
+        "candidate_pairs_scored": len(scored),
+        "thresholds": rows,
+        "note": (
+            "Approximate inverted-index screening with posting-cap pruning; not exhaustive "
+            "all-pairs semantic similarity."
+        ),
+    }
+
+
+def audit_catalog_overlap(
+    records: Sequence[DatasetRecord],
+    catalog: ToolCatalog,
+    *,
+    ngram_size: int = 4,
+    char_threshold: float = 0.50,
+    token_threshold: float = 0.60,
+    id_to_split: Mapping[str, str] | None = None,
+) -> dict[str, object]:
+    """Audit exact normalized and near-overlap against catalog usage examples.
+
+    Handles both ``tool.positive_examples`` (plain ``str``) and
+    ``tool.negative_examples`` (``NegativeExample.text``).
+    """
+    cat_entries: list[tuple[str, str, str, frozenset[str], frozenset[str]]] = []
+    cat_exact_map: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for tool in catalog.tools:
+        for ex in tool.positive_examples:
+            n = normalize_text(ex)
+            cat_exact_map[n].append((tool.tool_id, "positive"))
+            cat_entries.append(
+                (tool.tool_id, "positive", n, char_ngrams(n, ngram_size), token_set(n))
+            )
+        for nex in tool.negative_examples:
+            n = normalize_text(nex.text)
+            cat_exact_map[n].append((tool.tool_id, "negative"))
+            cat_entries.append(
+                (tool.tool_id, "negative", n, char_ngrams(n, ngram_size), token_set(n))
+            )
+
+    exact_matches: list[dict[str, object]] = []
+    near_matches: list[dict[str, object]] = []
+    exact_by_split: dict[str, int] = defaultdict(int)
+    near_by_split: dict[str, int] = defaultdict(int)
+
+    for rec in sorted(records, key=lambda r: r.example_id):
+        rn = normalize_text(rec.text)
+        split_name = id_to_split.get(rec.example_id, "unsplit") if id_to_split else "unsplit"
+        if rn in cat_exact_map:
+            exact_by_split[split_name] += 1
+            exact_matches.append(
+                {
+                    "example_id": rec.example_id,
+                    "split": split_name,
+                    "matched_catalog_entries": [
+                        {"tool_id": tid, "kind": kind} for tid, kind in cat_exact_map[rn]
+                    ],
+                }
+            )
+            continue
+        rg = char_ngrams(rn, ngram_size)
+        rt = token_set(rn)
+        best: tuple[float, float, str, str] | None = None
+        for tid, kind, _, cg, ct in cat_entries:
+            c_sim = jaccard_similarity(rg, cg)
+            t_sim = jaccard_similarity(rt, ct)
+            if c_sim >= char_threshold or t_sim >= token_threshold:
+                score = max(c_sim, t_sim)
+                if best is None or score > max(best[0], best[1]):
+                    best = (c_sim, t_sim, tid, kind)
+        if best is not None:
+            near_by_split[split_name] += 1
+            near_matches.append(
+                {
+                    "example_id": rec.example_id,
+                    "split": split_name,
+                    "matched_tool_id": best[2],
+                    "matched_kind": best[3],
+                    "char_jaccard": round(best[0], 4),
+                    "token_jaccard": round(best[1], 4),
+                }
+            )
+
+    return {
+        "catalog_example_count": len(cat_entries),
+        "char_threshold": char_threshold,
+        "token_threshold": token_threshold,
+        "exact_match_count": len(exact_matches),
+        "near_match_count": len(near_matches),
+        "exact_by_split": dict(sorted(exact_by_split.items())),
+        "near_by_split": dict(sorted(near_by_split.items())),
+        "exact_matches_sample": exact_matches[:25],
+        "near_matches_sample": near_matches[:25],
+    }
+
+
+def audit_dataset_overlap(
+    reference_records: Sequence[DatasetRecord],
+    target_records: Sequence[DatasetRecord],
+    *,
+    ngram_size: int = 4,
+    near_dup_threshold: float = 0.78,
+    max_posting_fraction: float = 0.25,
+) -> dict[str, object]:
+    """Check exact, normalized, and inverted-index near overlap between two datasets.
+
+    Reusable for pilot-to-expanded and challenge-to-development contamination checks.
+    """
+    ref_exact: dict[str, list[str]] = defaultdict(list)
+    ref_norm: dict[str, list[str]] = defaultdict(list)
+    ref_entries: list[tuple[str, str, frozenset[str]]] = []
+    posting: dict[str, list[int]] = defaultdict(list)
+
+    for idx, rec in enumerate(sorted(reference_records, key=lambda r: r.example_id)):
+        ek = exact_text_key(rec.text)
+        nk = normalize_text(rec.text)
+        grams = char_ngrams(nk, ngram_size)
+        ref_exact[ek].append(rec.example_id)
+        ref_norm[nk].append(rec.example_id)
+        ref_entries.append((rec.example_id, nk, grams))
+        for g in grams:
+            posting[g].append(idx)
+
+    max_post = max(4, int(len(ref_entries) * max_posting_fraction))
+    exact_hits: list[dict[str, object]] = []
+    norm_hits: list[dict[str, object]] = []
+    near_hits: list[dict[str, object]] = []
+
+    for rec in sorted(target_records, key=lambda r: r.example_id):
+        ek = exact_text_key(rec.text)
+        if ek in ref_exact:
+            exact_hits.append({"target_id": rec.example_id, "reference_ids": ref_exact[ek][:5]})
+            continue
+        nk = normalize_text(rec.text)
+        if nk in ref_norm:
+            norm_hits.append({"target_id": rec.example_id, "reference_ids": ref_norm[nk][:5]})
+            continue
+        grams = char_ngrams(nk, ngram_size)
+        counts: dict[int, int] = defaultdict(int)
+        for g in grams:
+            idxs = posting.get(g)
+            if idxs and len(idxs) <= max_post:
+                for idx in idxs:
+                    counts[idx] += 1
+        best_match: tuple[float, str] | None = None
+        for idx, shared in counts.items():
+            ref_id, _, ref_grams = ref_entries[idx]
+            if shared / max(len(grams), len(ref_grams), 1) < near_dup_threshold * 0.45:
+                continue
+            sim = jaccard_similarity(grams, ref_grams)
+            if sim >= near_dup_threshold and (best_match is None or sim > best_match[0]):
+                best_match = (sim, ref_id)
+        if best_match is not None:
+            near_hits.append(
+                {
+                    "target_id": rec.example_id,
+                    "reference_id": best_match[1],
+                    "char_jaccard": round(best_match[0], 4),
+                }
+            )
+
+    return {
+        "reference_count": len(reference_records),
+        "target_count": len(target_records),
+        "near_dup_threshold": near_dup_threshold,
+        "exact_match_count": len(exact_hits),
+        "normalized_match_count": len(norm_hits),
+        "near_duplicate_count": len(near_hits),
+        "exact_matches_sample": exact_hits[:25],
+        "normalized_matches_sample": norm_hits[:25],
+        "near_matches_sample": near_hits[:25],
+    }
