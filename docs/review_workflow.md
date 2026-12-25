@@ -1,6 +1,29 @@
 # ToolSelect Human Review & Adjudication Workflow
 
-> **Current status:** Infrastructure implemented and tested (`src/toolselect/review.py`). **Zero** examples in `dataset-v1.0-draft` or `pilot-v0.1` have been independently human-reviewed yet. Automated checks and agent inspections are never recorded as human approvals.
+## Start the current v1.1 review
+
+The prepared batch contains 120 pending items from `dataset-v1.1-draft`. Read [the batch checklist](../data/v1_1_draft/review_batches/v1_1_dev_batch_01.md) and use [catalog v2](../catalog/tools_v2.json) when checking labels. Keep each reviewer's working JSON under the Git-ignored `artifacts/tmp/` directory. From the repository root, initialize a working copy once:
+
+```powershell
+$working = "artifacts/tmp/v1_1_dev_batch_01.json"
+New-Item -ItemType Directory -Force artifacts/tmp | Out-Null
+if (!(Test-Path -LiteralPath $working)) {
+    Copy-Item -LiteralPath data/v1_1_draft/review_batches/v1_1_dev_batch_01.json -Destination $working
+}
+```
+
+In the working copy, complete the verdict and reviewer fields for each item you personally inspect. Leave the other items pending. The following command uses the dataset, split, and catalog revisions for this batch. With every verdict pending it reads the inputs and appends zero entries.
+
+```powershell
+uv run --locked toolselect import-review-batch `
+  --batch artifacts/tmp/v1_1_dev_batch_01.json `
+  --dataset data/v1_1_draft/dataset_v1_1_draft.jsonl `
+  --splits data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json `
+  --catalog catalog/tools_v2.json `
+  --ledger data/v1_1_draft/review_ledger.jsonl --json
+```
+
+Import each completed verdict once. The ledger is append-only and reimporting earlier verdicts can duplicate entries. Keep completed batches for provenance and use a fresh working copy with only new verdicts for a subsequent import. The v1.0 commands below document the earlier dataset revision.
 
 ---
 
