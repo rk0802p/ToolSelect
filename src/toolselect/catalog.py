@@ -12,8 +12,11 @@ Design summary:
 from __future__ import annotations
 
 import hashlib
+import importlib.resources
 import json
 import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Final, Literal
@@ -772,3 +775,53 @@ def load_catalog(path: str | Path) -> ToolCatalog:
         return ToolCatalog.model_validate(parsed)
     except ValidationError as exc:
         raise CatalogError(f"Tool catalog validation failed for {catalog_path}:\n{exc}") from exc
+
+
+DEFAULT_CATALOG_FILENAME: Final[str] = "tools_v1.json"
+
+
+@contextmanager
+def resolve_default_catalog_path(
+    repo_candidate: str | Path = Path("catalog") / DEFAULT_CATALOG_FILENAME,
+) -> Iterator[tuple[Path, str]]:
+    """Resolve the default tool catalog path without requiring the repo cwd.
+
+    Resolution order:
+    1. Explicit ``repo_candidate`` on disk (``"filesystem"``).
+    2. Packaged copy shipped inside the ``toolselect`` wheel via
+       ``importlib.resources`` (``"bundled_resource"``).
+    3. Editable-checkout fallback relative to this module file
+       (``"source_checkout"``).
+    """
+    candidate = Path(repo_candidate)
+    if candidate.is_file():
+        yield candidate, "filesystem"
+        return
+
+    resource = importlib.resources.files("toolselect").joinpath(
+        "resources", DEFAULT_CATALOG_FILENAME
+    )
+    if resource.is_file():
+        with importlib.resources.as_file(resource) as resolved_path:
+            yield resolved_path, "bundled_resource"
+        return
+
+    source_fallback = Path(__file__).resolve().parents[2] / "catalog" / DEFAULT_CATALOG_FILENAME
+    if source_fallback.is_file():
+        yield source_fallback, "source_checkout"
+        return
+
+    raise CatalogError(
+        f"Default tool catalog not found at {candidate}, no bundled package "
+        f"resource 'toolselect/resources/{DEFAULT_CATALOG_FILENAME}', and no "
+        f"source checkout copy at {source_fallback}."
+    )
+
+
+def load_bundled_catalog() -> ToolCatalog:
+    """Load the authoritative v1 catalog bundled in the wheel or source checkout."""
+    with resolve_default_catalog_path(Path("__nonexistent__") / DEFAULT_CATALOG_FILENAME) as (
+        path,
+        _,
+    ):
+        return load_catalog(path)

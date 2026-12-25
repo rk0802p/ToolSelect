@@ -4,8 +4,8 @@ A CPU-first, trainable natural-language tool-selection and routing engine for AI
 
 ToolSelect treats tool routing as a **supervised, measurable ML and systems engineering problem**—combining classical and neural baselines, frozen transformer embeddings, semantic retrieval for dynamic catalogs, independent confidence calibration, OOD/ambiguity abstention, argument validation, and policy-gated sandbox execution.
 
-> **Current Status (Phase 2 Catalog & Labeling Foundation):**  
-> The project specification (`PROJECT_SPEC.md`), reproducible Python 3.11 + `uv` environment, validated YAML configuration loader, scoped logging utility, **30-tool canonical JSON catalog** (`catalog/tools_v1.json`), strict Pydantic catalog validator, **dataset annotation guidelines** (`docs/annotation_guidelines.md`), catalog CLI commands, automated tests, and CI workflow exist today. **No dataset, trained model, retrieval index, API server, ONNX export, sandbox database, or evaluation benchmark has been implemented or measured yet.**
+> **Current Status (Phase 3 Pilot Dataset & Leakage Prevention):**  
+> The project specification (`PROJECT_SPEC.md`), reproducible Python 3.11 + `uv` environment, validated YAML config loader, scoped logging utility, **30-tool canonical JSON catalog** (`catalog/tools_v1.json`, now bundled inside the wheel too), **900-example synthetic AI-assisted pilot dataset** (`data/pilot/pilot_v0_1.jsonl`, `review_status = "unreviewed"`), duplicate/near-duplicate auditor, deterministic group-aware splitter (`data/pilot/splits/pilot_v0_1_seed42.json`), dataset card (`docs/dataset_card.md`), CLI commands, automated tests, and CI workflow exist today. **No trained model, embeddings, retrieval index, API server, ONNX export, sandbox database, or evaluation benchmark has been implemented or measured yet.**
 
 ## Problem Statement
 
@@ -40,22 +40,33 @@ ToolSelect/
 │   └── tools_v1.json         # Authoritative 30-tool JSON catalog (6 domains x 5 tools)
 ├── configs/
 │   └── project.yaml          # Portable base configuration
+├── data/
+│   └── pilot/
+│       ├── pilot_v0_1.jsonl  # 900 synthetic AI-assisted pilot records (unreviewed)
+│       ├── manifest.json     # Dataset hashes, stats, duplicate & split summaries
+│       └── splits/
+│           └── pilot_v0_1_seed42.json # Group-aware 70/15/15 split manifest
 ├── docs/
 │   ├── architecture.md       # High-level architecture & module boundaries
 │   ├── catalog_design.md     # Representation trade-offs, invariants & versioning
-│   └── annotation_guidelines.md # Phase 3 dataset labeling rules & boundary table
+│   ├── annotation_guidelines.md # Dataset labeling rules & boundary table
+│   └── dataset_card.md       # Honest pilot dataset card & limitations
 ├── src/
 │   └── toolselect/
 │       ├── __init__.py       # Package metadata (__version__)
 │       ├── __main__.py       # `python -m toolselect` entrypoint
-│       ├── catalog.py        # Pydantic v2 catalog validator, hashing, lookup & MCP export
-│       ├── cli.py            # CLI (info, check-config, validate-catalog, list-tools, show-tool)
+│       ├── catalog.py        # Catalog validator, hashing, lookup, bundled loader & MCP export
+│       ├── cli.py            # CLI (info, config, catalog & dataset commands)
 │       ├── config.py         # Pydantic v2 YAML config loader & validator
-│       └── logging_utils.py  # Scoped package logger helper
+│       ├── dataset.py        # Dataset schema, validator, hashing, stats & feature guard
+│       ├── dedup.py          # Normalization, exact/near-dup & template-cluster audit
+│       ├── logging_utils.py  # Scoped package logger helper
+│       └── splits.py         # Deterministic stratified group splitter & leakage verifier
 ├── tests/
 │   ├── test_smoke.py         # Import, metadata & logging tests
 │   ├── test_config.py        # Config loading & validation failure tests
 │   ├── test_catalog.py       # Catalog schema, policy, hash, lookup & CLI tests
+│   ├── test_dataset.py       # Dataset schema, dedup, splitting, leakage & CLI tests
 │   └── test_cli.py           # CLI & module entrypoint tests
 └── .github/
     └── workflows/
@@ -86,10 +97,16 @@ uv run python -m toolselect info
 # Validate base YAML configuration
 uv run python -m toolselect check-config --config configs/project.yaml
 
-# Validate and inspect the 30-tool catalog
-uv run python -m toolselect validate-catalog --catalog catalog/tools_v1.json
+# Validate and inspect the 30-tool catalog (works inside or outside repo via wheel resource)
+uv run python -m toolselect validate-catalog
 uv run python -m toolselect list-tools --risk high
 uv run python -m toolselect show-tool finance.search_invoices --mcp
+
+# Validate, inspect, audit, and verify splits for the 900-example pilot dataset
+uv run python -m toolselect validate-dataset --require-all-tools
+uv run python -m toolselect dataset-stats --splits data/pilot/splits/pilot_v0_1_seed42.json
+uv run python -m toolselect audit-dataset
+uv run python -m toolselect split-dataset --verify-only --require-full-coverage
 ```
 
 *(On Linux/macOS, the exact same `uv` commands apply.)*
@@ -113,7 +130,7 @@ uv run pytest
 | 0 | Project specification, architecture, evaluation & safety design | Complete |
 | 1 | Repository, Python 3.11 + `uv`, minimal package, CLI, tests, lint, CI, docs | Complete (local + wheel verified) |
 | 2 | Versioned 30-tool catalog, schemas, risk/permission metadata, labeling guide | Complete (local) |
-| 3 | Validated pilot dataset (~500–1,000 examples) & group-aware splits | Planned |
+| 3 | Validated pilot dataset (~500–1,000 examples) & group-aware splits | Complete (900 synthetic unreviewed drafts) |
 | 4 | Classical baselines (keyword, TF-IDF + NB / LogReg / Linear SVM) | Planned |
 | 5–9 | Expanded dataset, frozen MiniLM embeddings, MLP, calibration, OOD/abstention | Planned |
 | 10–12 | Dynamic retrieval/ranker, argument extraction, SQLite sandbox | Planned |

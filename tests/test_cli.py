@@ -33,6 +33,10 @@ def test_cli_no_args_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
     assert "validate-catalog" in captured.out
     assert "list-tools" in captured.out
     assert "show-tool" in captured.out
+    assert "validate-dataset" in captured.out
+    assert "dataset-stats" in captured.out
+    assert "audit-dataset" in captured.out
+    assert "split-dataset" in captured.out
 
 
 def test_cli_info_json(capsys: pytest.CaptureFixture[str]) -> None:
@@ -41,7 +45,7 @@ def test_cli_info_json(capsys: pytest.CaptureFixture[str]) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert payload["package"] == "toolselect"
     assert payload["version"] == toolselect.__version__
-    assert "no dataset or trained model" in payload["phase_status"].lower()
+    assert "no trained model" in payload["phase_status"].lower()
 
 
 def test_cli_check_config_valid_json(capsys: pytest.CaptureFixture[str]) -> None:

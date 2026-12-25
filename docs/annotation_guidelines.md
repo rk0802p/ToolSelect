@@ -1,6 +1,6 @@
 # ToolSelect Dataset Annotation & Labeling Guidelines (Phase 2 -> Phase 3)
 
-> **Status:** Authoritative labeling standard prepared in Phase 2 to govern **Phase 3** (pilot dataset creation) and **Phase 5** (expanded dataset). **No dataset has been generated yet.**
+> **Status:** Authoritative labeling standard prepared in Phase 2 and updated in Phase 3 to separate creation provenance (`source`) from human verification state (`review_status`) and clarify `finance.get_payment_status` optional-pair handling.
 
 Good routing models cannot exceed the quality and consistency of their labels. These guidelines ensure annotators label intents by **action semantics and catalog boundaries**, not surface keyword overlap.
 
@@ -87,6 +87,7 @@ Every example uses exactly one `label_type` matching `PROJECT_SPEC.md`:
   - `"Escalate ticket TKT-4091 to tier_3."` → `target_tool: "support.escalate_ticket"`, `missing_arguments: ["reason"]`
   - `"Create an invoice for cust_204 due Friday."` → `target_tool: "finance.create_invoice"`, `missing_arguments: ["currency", "line_items"]` (note: `"due Friday"` also requires an explicit reference date/timezone during extraction!)
 - **Note:** During **closed-set tool classification** evaluation (Phases 4, 7), rows with `missing_arguments` still have a ground-truth `target_tool`—they can be evaluated for tool accuracy *separately* from policy/slot-completeness evaluation (Phase 11). Never mix them silently without reporting per-slice metrics.
+- **Schema `anyOf` note (`finance.get_payment_status`):** In `catalog/tools_v1.json` v1.0.0, `finance.get_payment_status` declares `required: []` because the catalog JSON Schema subset does not express `anyOf(["payment_id", "invoice_id"])`. Do **not** put optional field names into `missing_arguments` (our validator enforces `missing_arguments ⊆ tool.input_schema.required`). Requests lacking both identifiers for a payment check should be labeled `ambiguous` (if unclear what record is meant) or annotated with a `notes` comment / slice tag noting the runtime identifier requirement deferred to Phase 11.
 
 ### 3.7 Multi-Intent Requests (`label_type: "multi_intent"`)
 - **Rule:** Requests asking for **two or more distinct tool calls** connected sequentially or in parallel (`and`, `then`, `also`, `after`). Populate `candidate_tools` with all implied tools in requested order.
@@ -164,16 +165,28 @@ The table below documents how **identical terminology** maps to **different tool
 
 ---
 
-## 6. Data Provenance & License Hygiene
+## 6. Data Provenance, Review Status & License Hygiene
 
-Allowed `source` values (tracked in metadata, **never** fed to models):
+ToolSelect separates **how an example was created** (`source`) from **whether a human has independently verified it** (`review_status`). Both are tracked in metadata and **never** fed to models.
 
-- `human_authored`: Written directly by a human contributor without template generation.
-- `template_expanded`: Generated from a documented template family (all outputs share `group_id`).
-- `llm_draft_human_reviewed`: Drafted with LLM assistance and explicitly reviewed/corrected by a human before inclusion.
+Allowed `source` values:
+
+- `human_authored`: Written directly by a human contributor without automated generation.
+- `programmatic_deterministic`: Generated deterministically by code from explicit rules.
+- `template_derived`: Derived from a documented template family (all sibling outputs share `group_id`).
+- `ai_assisted_draft`: Drafted with AI assistance (requires explicit `review_status` tracking; never labeled as human-authored).
+- `paraphrased_from_seed`: Paraphrased from an existing seed scenario (must share `group_id` with its seed).
 - `external_licensed`: Imported only after verifying license compatibility and recording attribution/license in the dataset card.
 
-**Forbidden:** Unreviewed LLM-generated labels treated as ground truth, real customer PII, real payment/email credentials, or copied datasets with unclear licenses.
+Allowed `review_status` values:
+
+- `unreviewed`: Drafted but not yet independently inspected by the project owner/reviewer (honest status for the Phase 3 synthetic pilot).
+- `needs_review`: Flagged by validation, duplicate audit, or annotator uncertainty.
+- `approved`: Independently inspected and accepted without changes.
+- `corrected`: Independently inspected and corrected.
+- `rejected`: Excluded from training/evaluation splits.
+
+**Forbidden:** Labeling AI-assisted examples as `human_authored` or `approved`, treating unreviewed drafts as verified ground truth for release claims, real customer PII, real payment/email credentials, or copied datasets with unclear licenses.
 
 ---
 
@@ -190,32 +203,42 @@ Allowed `source` values (tracked in metadata, **never** fed to models):
 
 ---
 
-## 8. Planned JSONL Record Schema (for Phase 3)
+## 8. Implemented JSONL Record Schema (Phase 3)
 
 ```json
 {
   "example_id": "ex_000142",
+  "schema_version": "1.0.0",
   "dataset_version": "pilot-v0.1",
+  "catalog_id": "toolselect-enterprise-ops",
   "catalog_version": "1.0.0",
+  "catalog_hash": "9e210a32100c99f61d9b2b45ffc762f5abe1bb2ba65d74f73cd9cab2611205ae",
   "text": "Draft an email to billing@acme.example about INV-2026-014, don't send it yet.",
+  "context": null,
   "label_type": "missing_arguments",
+  "routing_decision": "needs_arguments",
   "target_tool": "communication.draft_email",
   "candidate_tools": [],
-  "arguments": {
+  "expected_arguments": {
     "to": ["billing@acme.example"],
     "subject": null,
     "body": null
   },
   "missing_arguments": ["subject", "body"],
-  "group_id": "grp_comm_draft_negation_007",
-  "source": "human_authored",
+  "domain": "communication",
   "difficulty": "hard_negative",
+  "slice_tags": ["hard_negative", "negation"],
+  "confusion_pair": ["communication.draft_email", "communication.send_email"],
+  "contrast_group_id": null,
+  "group_id": "grp_comm_draft_negation_007",
+  "source": "ai_assisted_draft",
+  "review_status": "unreviewed",
   "annotator_confidence": "high",
   "notes": "Negated 'don't send it' disambiguates draft_email over send_email; subject and body are omitted."
 }
 ```
 
-*(Illustrative schema example only—no JSONL dataset files exist yet.)*
+*(Field separation: only `text` and optional `context` are model inputs; label fields and metadata fields are enforced as separate by `src/toolselect/dataset.py`.)*
 
 ### Quick Pre-Accept Checklist for Annotators
 

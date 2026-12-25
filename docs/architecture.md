@@ -1,6 +1,6 @@
 # ToolSelect Architecture Overview
 
-> **Status:** Design blueprint at Phase 2. Configuration loading, scoped logging, the canonical 30-tool catalog validator, annotation guidelines, and catalog CLI commands are implemented today. All ML, retrieval, sandbox, API, ONNX, and UI components below are **planned future phases**.
+> **Status:** Design blueprint at Phase 3. Configuration loading, scoped logging, the canonical 30-tool catalog validator (with bundled wheel resource), annotation guidelines, the 900-example synthetic pilot dataset pipeline (validation, dedup, group-aware splitting), and CLI commands are implemented today. All ML, retrieval, sandbox, API, ONNX, and UI components below are **planned future phases**.
 
 ## High-Level Pipeline
 
@@ -27,10 +27,11 @@ flowchart TD
 | --- | --- | --- |
 | `src/toolselect/config.py` | Implemented (Phase 1) | Load and strictly validate portable YAML config with Pydantic v2 |
 | `src/toolselect/logging_utils.py` | Implemented (Phase 1) | Scoped package logger without mutating the root logger |
-| `src/toolselect/cli.py` | Implemented (Phases 1–2) | CLI (`info`, `check-config`, `validate-catalog`, `list-tools`, `show-tool`) |
-| `catalog/tools_v1.json` & `src/toolselect/catalog.py` | Implemented (Phase 2) | Canonical 30-tool definitions, JSON Schema validation, risk/permission invariants, SHA-256 hashing, MCP export |
-| `docs/annotation_guidelines.md` | Implemented (Phase 2) | Phase 3 labeling rules, edge-case taxonomy, confusing-pair boundaries, adjudication workflow |
-| Dataset & split pipeline | Planned (Phases 3, 5) | Versioned JSONL, duplicate detection, group-aware splits |
+| `src/toolselect/cli.py` | Implemented (Phases 1–3) | CLI (`info`, `check-config`, catalog & dataset commands) |
+| `catalog/tools_v1.json` & `src/toolselect/catalog.py` | Implemented (Phase 2; wheel-bundled Phase 3) | Canonical 30-tool definitions, JSON Schema validation, SHA-256 hashing, MCP export |
+| `docs/annotation_guidelines.md` | Implemented (Phases 2–3) | Labeling rules, provenance vs review status, boundary table |
+| `data/pilot/*`, `src/toolselect/{dataset,dedup,splits}.py` | Implemented (Phase 3) | 900-row pilot JSONL, schema/catalog validation, dedup audit, group-aware splits, dataset card |
+| Expanded dataset | Planned (Phase 5) | ~8,400 reviewed examples, 5-role splits, independent human challenge test set |
 | Classical baselines | Planned (Phase 4) | Keyword, TF-IDF + NB / Logistic Regression / Linear SVM |
 | Embeddings & neural heads | Planned (Phases 6–7) | Cached float32 MiniLM features, dense linear/MLP classifiers |
 | Calibration & policy | Planned (Phases 8–9) | Separate calibration/policy splits, OOD/ambiguity abstention |

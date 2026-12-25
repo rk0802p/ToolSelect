@@ -44,3 +44,6 @@ jobs:
           uv run python -m toolselect --version
           uv run python -m toolselect check-config --config configs/project.yaml
           uv run python -m toolselect validate-catalog --catalog catalog/tools_v1.json
+          uv run python -m toolselect validate-dataset --dataset data/pilot/pilot_v0_1.jsonl --require-all-tools
+          uv run python -m toolselect audit-dataset --dataset data/pilot/pilot_v0_1.jsonl
+          uv run python -m toolselect split-dataset --dataset data/pilot/pilot_v0_1.jsonl --output data/pilot/splits/pilot_v0_1_seed42.json --verify-only --require-full-coverage
