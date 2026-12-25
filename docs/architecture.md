@@ -1,6 +1,6 @@
 # ToolSelect Architecture Overview
 
-> **Status:** Design blueprint at Phase 0/1. Only the configuration loader, scoped logging utility, and minimal CLI are implemented today. All ML, retrieval, sandbox, API, ONNX, and UI components below are **planned future phases**.
+> **Status:** Design blueprint at Phase 2. Configuration loading, scoped logging, the canonical 30-tool catalog validator, annotation guidelines, and catalog CLI commands are implemented today. All ML, retrieval, sandbox, API, ONNX, and UI components below are **planned future phases**.
 
 ## High-Level Pipeline
 
@@ -27,8 +27,9 @@ flowchart TD
 | --- | --- | --- |
 | `src/toolselect/config.py` | Implemented (Phase 1) | Load and strictly validate portable YAML config with Pydantic v2 |
 | `src/toolselect/logging_utils.py` | Implemented (Phase 1) | Scoped package logger without mutating the root logger |
-| `src/toolselect/cli.py` | Implemented (Phase 1) | Minimal CLI (`info`, `check-config`, `--version`, `--help`) |
-| Tool catalog & schemas | Planned (Phase 2) | Canonical ~30-tool definitions, schemas, risk levels, permissions |
+| `src/toolselect/cli.py` | Implemented (Phases 1–2) | CLI (`info`, `check-config`, `validate-catalog`, `list-tools`, `show-tool`) |
+| `catalog/tools_v1.json` & `src/toolselect/catalog.py` | Implemented (Phase 2) | Canonical 30-tool definitions, JSON Schema validation, risk/permission invariants, SHA-256 hashing, MCP export |
+| `docs/annotation_guidelines.md` | Implemented (Phase 2) | Phase 3 labeling rules, edge-case taxonomy, confusing-pair boundaries, adjudication workflow |
 | Dataset & split pipeline | Planned (Phases 3, 5) | Versioned JSONL, duplicate detection, group-aware splits |
 | Classical baselines | Planned (Phase 4) | Keyword, TF-IDF + NB / Logistic Regression / Linear SVM |
 | Embeddings & neural heads | Planned (Phases 6–7) | Cached float32 MiniLM features, dense linear/MLP classifiers |

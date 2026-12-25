@@ -4,8 +4,8 @@ A CPU-first, trainable natural-language tool-selection and routing engine for AI
 
 ToolSelect treats tool routing as a **supervised, measurable ML and systems engineering problem**—combining classical and neural baselines, frozen transformer embeddings, semantic retrieval for dynamic catalogs, independent confidence calibration, OOD/ambiguity abstention, argument validation, and policy-gated sandbox execution.
 
-> **Current Status (Phase 1 Foundation Only):**  
-> Only the project specification (`PROJECT_SPEC.md`), reproducible Python 3.11 + `uv` environment, validated YAML configuration loader, scoped logging utility, minimal CLI, unit tests, and CI workflow exist right now. **No dataset, trained model, retrieval index, API server, ONNX export, sandbox database, or evaluation benchmark has been implemented or measured yet.**
+> **Current Status (Phase 2 Catalog & Labeling Foundation):**  
+> The project specification (`PROJECT_SPEC.md`), reproducible Python 3.11 + `uv` environment, validated YAML configuration loader, scoped logging utility, **30-tool canonical JSON catalog** (`catalog/tools_v1.json`), strict Pydantic catalog validator, **dataset annotation guidelines** (`docs/annotation_guidelines.md`), catalog CLI commands, automated tests, and CI workflow exist today. **No dataset, trained model, retrieval index, API server, ONNX export, sandbox database, or evaluation benchmark has been implemented or measured yet.**
 
 ## Problem Statement
 
@@ -36,20 +36,26 @@ ToolSelect/
 ├── .python-version           # Python 3.11 pin
 ├── .gitignore                # Ignore rules (venv, caches, artifacts, private notes)
 ├── .env.example              # Safe environment variable template
+├── catalog/
+│   └── tools_v1.json         # Authoritative 30-tool JSON catalog (6 domains x 5 tools)
 ├── configs/
 │   └── project.yaml          # Portable base configuration
 ├── docs/
-│   └── architecture.md       # High-level architecture & module boundaries
+│   ├── architecture.md       # High-level architecture & module boundaries
+│   ├── catalog_design.md     # Representation trade-offs, invariants & versioning
+│   └── annotation_guidelines.md # Phase 3 dataset labeling rules & boundary table
 ├── src/
 │   └── toolselect/
 │       ├── __init__.py       # Package metadata (__version__)
 │       ├── __main__.py       # `python -m toolselect` entrypoint
-│       ├── cli.py            # Minimal CLI (info, check-config)
+│       ├── catalog.py        # Pydantic v2 catalog validator, hashing, lookup & MCP export
+│       ├── cli.py            # CLI (info, check-config, validate-catalog, list-tools, show-tool)
 │       ├── config.py         # Pydantic v2 YAML config loader & validator
 │       └── logging_utils.py  # Scoped package logger helper
 ├── tests/
 │   ├── test_smoke.py         # Import, metadata & logging tests
 │   ├── test_config.py        # Config loading & validation failure tests
+│   ├── test_catalog.py       # Catalog schema, policy, hash, lookup & CLI tests
 │   └── test_cli.py           # CLI & module entrypoint tests
 └── .github/
     └── workflows/
@@ -79,6 +85,11 @@ uv run python -m toolselect info
 
 # Validate base YAML configuration
 uv run python -m toolselect check-config --config configs/project.yaml
+
+# Validate and inspect the 30-tool catalog
+uv run python -m toolselect validate-catalog --catalog catalog/tools_v1.json
+uv run python -m toolselect list-tools --risk high
+uv run python -m toolselect show-tool finance.search_invoices --mcp
 ```
 
 *(On Linux/macOS, the exact same `uv` commands apply.)*
@@ -100,8 +111,8 @@ uv run pytest
 | Phase | Deliverable | Status |
 | --- | --- | --- |
 | 0 | Project specification, architecture, evaluation & safety design | Complete |
-| 1 | Repository, Python 3.11 + `uv`, minimal package, CLI, tests, lint, CI, docs | Complete (local) |
-| 2 | Versioned 30-tool catalog, schemas, risk/permission metadata, labeling guide | Planned |
+| 1 | Repository, Python 3.11 + `uv`, minimal package, CLI, tests, lint, CI, docs | Complete (local + wheel verified) |
+| 2 | Versioned 30-tool catalog, schemas, risk/permission metadata, labeling guide | Complete (local) |
 | 3 | Validated pilot dataset (~500–1,000 examples) & group-aware splits | Planned |
 | 4 | Classical baselines (keyword, TF-IDF + NB / LogReg / Linear SVM) | Planned |
 | 5–9 | Expanded dataset, frozen MiniLM embeddings, MLP, calibration, OOD/abstention | Planned |

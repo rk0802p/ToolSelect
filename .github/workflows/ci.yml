@@ -43,3 +43,4 @@ jobs:
         run: |
           uv run python -m toolselect --version
           uv run python -m toolselect check-config --config configs/project.yaml
+          uv run python -m toolselect validate-catalog --catalog catalog/tools_v1.json

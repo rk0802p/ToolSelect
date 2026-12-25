@@ -1,13 +1,14 @@
-# ToolSelect base project configuration (Phase 1 foundation)
+# ToolSelect base project configuration (Phase 2 catalog foundation)
 # Paths are relative to the repository root (no machine-specific absolute paths).
 
 project:
   name: "ToolSelect"
-  stage: "phase-1-foundation"
+  stage: "phase-2-catalog"
   description: "CPU-first, trainable tool selection and routing engine for AI agents"
 
 paths:
   catalog_dir: "catalog"
+  catalog_file: "catalog/tools_v1.json"
   data_dir: "data"
   artifacts_dir: "artifacts"
   experiments_dir: "artifacts/experiments"

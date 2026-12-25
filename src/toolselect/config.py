@@ -49,11 +49,12 @@ class PathsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     catalog_dir: str = Field(default="catalog")
+    catalog_file: str = Field(default="catalog/tools_v1.json")
     data_dir: str = Field(default="data")
     artifacts_dir: str = Field(default="artifacts")
     experiments_dir: str = Field(default="artifacts/experiments")
 
-    @field_validator("catalog_dir", "data_dir", "artifacts_dir", "experiments_dir")
+    @field_validator("catalog_dir", "catalog_file", "data_dir", "artifacts_dir", "experiments_dir")
     @classmethod
     def _check_relative(cls, value: str) -> str:
         return _validate_relative_path(value)

@@ -15,6 +15,7 @@ REPO_CONFIG = Path(__file__).resolve().parent.parent / "configs" / "project.yaml
 def test_load_repository_project_config() -> None:
     config = load_config(REPO_CONFIG)
     assert config.project.name == "ToolSelect"
+    assert config.paths.catalog_file == "catalog/tools_v1.json"
     assert config.runtime.device == "cpu"
     assert config.runtime.num_threads == 6
     assert config.runtime.seed == 42
