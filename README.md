@@ -4,10 +4,10 @@ A CPU-first, trainable natural-language tool-selection and routing engine for AI
 
 ToolSelect treats tool routing as a **supervised, measurable ML and systems engineering problem**—combining classical and neural baselines, frozen transformer embeddings, semantic retrieval for dynamic catalogs, independent confidence calibration, OOD/ambiguity abstention, argument validation, and policy-gated sandbox execution.
 
-> **Current Status (Phase 5.4 Frozen Provisional Dataset `v1.3` & Phase 6 Frozen Embeddings — Human Review Pending):**  
-> Current defaults target **`catalog/tools_v2.json`** (`2.0.0`, schema `1.1.0`), **`dataset-v1.3-draft`** (**frozen provisional experimental dataset for Phases 7–10**; `6,215` records, `35` cross-audited non-test corrections over `v1.2`, `84` quarantine candidates retained unmodified, strict zero-leakage 5-way split, `0` semantic changes to sealed `test`), **`configs/baselines_v1_3.yaml`** (`artifacts/experiments_v1_3/`), and compatible `v1.3` frozen **`sentence-transformers/all-MiniLM-L6-v2`** (`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, Apache-2.0) embedding caches (`train` `[3,705, 384]`, `dev` `[616, 384]`, `float32`, CPU-only `onnxruntime` `CPUExecutionProvider`; `calibration`/`policy`/`test` sealed). A separate policy-informed AI-authored synthetic challenge set (`240` records, `human_authored_count = 0`) is tracked by manifest at `data/challenge/ai_authored_v1/manifest.json` and isolated from training and model selection. All historical artifacts (`catalog/tools_v1.json`, `pilot-v0.1`, `dataset-v1.0-draft`, `dataset-v1.1-draft`, `dataset-v1.2-draft`, Phase 4/5.2/5.3 baselines, and `v1.1`/`v1.2` embedding caches) remain preserved unchanged. **`dataset-v1.3-draft` remains a synthetic/AI-assisted draft: `0` human-authored records, `0` human-verified individual records, `148` `needs_review` (`139` non-test + `9` sealed `test`), `6,067` `unreviewed`, and independent human challenge-set contributions (`data/challenge/manifest_v2.json`, `0` records) remain pending.** Phase 7+ (dense classifiers/MLP, calibration, OOD/abstention, retrieval, sandbox DB, API server, ONNX model export/quantization, UI) are **not yet implemented**.
+> **Current Status (Phase 7 Complete on Frozen Provisional `dataset-v1.3-draft` — Human Review Pending):**  
+> Current defaults target **`catalog/tools_v2.json`** (`2.0.0`, schema `1.1.0`), **`dataset-v1.3-draft`** (**frozen provisional experimental dataset for Phases 7–10**; `6,215` records, `35` cross-audited non-test corrections over `v1.2`, `84` quarantine candidates retained unmodified, strict zero-leakage 5-way split, `0` semantic changes to sealed `test`), **`configs/baselines_v1_3.yaml`** (`artifacts/experiments_v1_3/`, `17` classical baselines), compatible `v1.3` frozen **`sentence-transformers/all-MiniLM-L6-v2`** (`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, Apache-2.0) embedding caches (`train` `[3,705, 384]`, `dev` `[616, 384]`, `float32`, CPU-only `onnxruntime` `CPUExecutionProvider`; `calibration`/`policy`/`test` sealed), and **Phase 7 dense-feature classical classifiers + CPU-only PyTorch neural networks** (`13` dense runs + `6` neural architectures × `3` seeds = `18` neural runs, `108` trained networks in `artifacts/experiments_phase7/`, optional `neural` extra with `torch==2.16.0+cpu`). Across all `48` evaluated models, sparse TF-IDF **`svm_wordchar_c1_hinge`** (`0.9016` dev Macro F1, `0.8589` OOF F1) still outperforms the best single neural run (`pt_mlp128__seed202`: `0.8814` dev F1; `pt_mlp128` 3-seed mean `0.8562 ± 0.0333`) and the best dense linear model (`dense_lr_c10_bal`: `0.8322` dev F1). A separate policy-informed AI-authored synthetic challenge set (`240` records, `human_authored_count = 0`) is tracked by manifest at `data/challenge/ai_authored_v1/manifest.json` and isolated from training and model selection. All historical artifacts (`catalog/tools_v1.json`, `pilot-v0.1`, `dataset-v1.0-draft`, `dataset-v1.1-draft`, `dataset-v1.2-draft`, Phase 4/5.2/5.3 baselines, and `v1.1`/`v1.2` embedding caches) remain preserved unchanged. **`dataset-v1.3-draft` remains a synthetic/AI-assisted draft: `0` human-authored records, `0` human-verified individual records, `148` `needs_review` (`139` non-test + `9` sealed `test`), `6,067` `unreviewed`, and independent human challenge-set contributions (`data/challenge/manifest_v2.json`, `0` records) remain pending.** Phase 8+ (confidence calibration, OOD/abstention, retrieval, sandbox DB, API server, ONNX model export/quantization, UI) are **not yet implemented**.
 
-See [docs/dataset_card_v1_3.md](docs/dataset_card_v1_3.md), [docs/phase5_4_audit_report.md](docs/phase5_4_audit_report.md), [docs/dataset_card_v1_2.md](docs/dataset_card_v1_2.md), [docs/baseline_report_v1_2.md](docs/baseline_report_v1_2.md), [docs/phase6_embeddings_report.md](docs/phase6_embeddings_report.md), [docs/baseline_report_phase5_2_v1_1.md](docs/baseline_report_phase5_2_v1_1.md), [docs/phase5_1_audit_report.md](docs/phase5_1_audit_report.md), [docs/dataset_card_v1_1.md](docs/dataset_card_v1_1.md), [docs/dataset_card_v1.md](docs/dataset_card_v1.md), [docs/review_workflow.md](docs/review_workflow.md), [docs/challenge_set_protocol.md](docs/challenge_set_protocol.md), and [docs/baseline_report_phase4.md](docs/baseline_report_phase4.md).
+See [docs/phase7_dense_and_neural_report.md](docs/phase7_dense_and_neural_report.md), [docs/dataset_card_v1_3.md](docs/dataset_card_v1_3.md), [docs/phase5_4_audit_report.md](docs/phase5_4_audit_report.md), [docs/dataset_card_v1_2.md](docs/dataset_card_v1_2.md), [docs/baseline_report_v1_2.md](docs/baseline_report_v1_2.md), [docs/phase6_embeddings_report.md](docs/phase6_embeddings_report.md), [docs/baseline_report_phase5_2_v1_1.md](docs/baseline_report_phase5_2_v1_1.md), [docs/phase5_1_audit_report.md](docs/phase5_1_audit_report.md), [docs/dataset_card_v1_1.md](docs/dataset_card_v1_1.md), [docs/dataset_card_v1.md](docs/dataset_card_v1.md), [docs/review_workflow.md](docs/review_workflow.md), [docs/challenge_set_protocol.md](docs/challenge_set_protocol.md), and [docs/baseline_report_phase4.md](docs/baseline_report_phase4.md).
 
 ## Problem Statement
 
@@ -113,10 +113,11 @@ ToolSelect/
 ToolSelect is designed for **CPU-only, resource-constrained local execution** with no CUDA requirement and conservative memory usage (configurable thread counts and batch sizes).
 
 To stay lightweight and portable:
-- Base runtime dependencies stay minimal (`pydantic`, `pyyaml`; `.venv` ~`46.00 MiB`).
-- Classical ML dependencies (`numpy`, `scikit-learn`, `psutil`, with transitive `scipy`, `joblib`, `threadpoolctl`) live in the optional `--extra classical` group (`.venv` incl. dev tools: ~`241.22 MiB`).
-- Phase 6 CPU embedding dependencies (`onnxruntime`, `tokenizers`, `huggingface-hub`, `numpy`, `psutil`) live in `--extra embeddings` (`.venv` incl. classical + dev tools: **`313.37 MiB`**, `+72.15 MiB` total; zero PyTorch/CUDA).
-- Heavy training/serving dependencies (`torch`, `fastapi`) remain deferred until Phase 7+ where they are actually required.
+- Base runtime dependencies stay minimal (`pydantic`, `pyyaml`).
+- Classical ML dependencies (`numpy`, `scikit-learn`, `psutil`, with transitive `scipy`, `joblib`, `threadpoolctl`) live in the optional `--extra classical` group.
+- Phase 6 CPU embedding dependencies (`onnxruntime`, `tokenizers`, `huggingface-hub`, `numpy`, `psutil`) live in `--extra embeddings` (zero PyTorch/CUDA).
+- Phase 7 CPU-only PyTorch neural training dependencies (`torch` from the explicit `pytorch-cpu` index, `numpy`, `scikit-learn`, `psutil`) live in the optional `--extra neural` group, keeping ordinary CI and the ONNX embedding runtime lightweight.
+- Serving/UI dependencies (`fastapi`, frontend tooling) remain deferred until Phase 13+ where they are actually required.
 
 ## Local Setup (Windows PowerShell)
 
@@ -129,8 +130,8 @@ uv sync --locked
 # Or include optional classical ML baseline dependencies (NumPy, scikit-learn, psutil)
 uv sync --locked --extra classical
 
-# Or also include Phase 6 CPU-only frozen embedding runtime (ONNX Runtime, tokenizers, HF Hub)
-uv sync --locked --extra classical --extra embeddings
+# Or also include Phase 7 CPU-only PyTorch neural training dependencies
+uv sync --locked --extra classical --extra embeddings --extra neural
 
 # Verify CLI help, version, and runtime info
 uv run python -m toolselect --help
@@ -165,8 +166,16 @@ uv run python -m toolselect predict-tool "Find all overdue invoices for Acme" --
 uv run python -m toolselect predict-tool "Find all overdue invoices for Acme" --artifact artifacts/experiments_v1_2/phase5_3_v1_2_draft__lr_wordchar_c10_bal/model.joblib
 uv run python -m toolselect benchmark-baselines --artifact artifacts/experiments_v1_2/phase5_3_v1_2_draft__lr_wordchar_c10_bal/model.joblib
 
-# Phase 6 frozen MiniLM embeddings (v1.2 train & dev only; cal/policy/test sealed)
+# Phase 6 frozen MiniLM embeddings (v1.3 train & dev only; cal/policy/test sealed)
 uv run python -m toolselect encoder-info --resolve-artifacts
+
+# Phase 7 dense-feature classical classifiers & CPU-only PyTorch MLPs (v1.3 train & dev only; cal/policy/test sealed)
+uv run python -m toolselect train-dense --config configs/dense_baselines_v1_3.yaml
+uv run python -m toolselect train-neural --config configs/neural_v1_3.yaml
+uv run python -m toolselect compare-phase7
+uv run python -m toolselect inspect-phase7-model --model-dir artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128__seed202
+uv run python -m toolselect predict-phase7 --model-dir artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128__seed202 --text "Find all overdue invoices for Acme" --local-files-only
+uv run python -m toolselect benchmark-phase7 --model-dir artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128__seed202 --local-files-only
 uv run python -m toolselect extract-embeddings --local-files-only
 uv run python -m toolselect validate-embeddings --cache-dir artifacts/embeddings/minilm_l6_v2__dataset_v1_2_draft__train --config configs/embeddings_minilm_l6_v2.yaml --dataset data/v1_2_draft/dataset_v1_2_draft.jsonl --splits data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json --split-name train --catalog catalog/tools_v2.json
 uv run python -m toolselect inspect-embeddings --cache-dir artifacts/embeddings/minilm_l6_v2__dataset_v1_2_draft__dev
@@ -186,7 +195,7 @@ uv run pytest -m embeddings_model -v
 
 ## Continuous Integration
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) defines a lightweight matrix workflow for `ubuntu-latest` and `windows-latest` running `uv sync --locked --extra classical`, Ruff lint/format checks, `pytest`, `encoder-info`, and CLI smoke commands across current (`dataset-v1.2-draft` / `catalog/tools_v2.json`) and preserved historical (`pilot-v0.1`, `dataset-v1.0-draft`, `dataset-v1.1-draft`, `catalog/tools_v1.json`) artifacts on pushes and pull requests to `main`.
+[.github/workflows/ci.yml](.github/workflows/ci.yml) defines a lightweight matrix workflow for `ubuntu-latest` and `windows-latest` running `uv sync --locked --extra classical`, Ruff lint/format checks, `pytest` (default suite excluding opt-in `embeddings_model`), `encoder-info`, and CLI smoke commands across current (`dataset-v1.3-draft` / `catalog/tools_v2.json`) and preserved historical (`pilot-v0.1`, `dataset-v1.0-draft`, `dataset-v1.1-draft`, `dataset-v1.2-draft`, `catalog/tools_v1.json`) artifacts on pushes and pull requests to `main`. Ordinary CI intentionally omits PyTorch and model-weight downloads.
 
 ## Development Roadmap
 
@@ -200,9 +209,11 @@ uv run pytest -m embeddings_model -v
 | 5 | Expanded dataset engineering, review workflow, challenge protocol & 5-way splits | Superseded draft (`dataset-v1.0-draft`, preserved) |
 | 5.1 | Leakage/exposure remediation, catalog v2 (`tools_v2.json`), semantic fixes & argument validation | Preserved (`dataset-v1.1-draft`, `80` `needs_review`) |
 | 5.2 | Quality gate: defaults/CI sync, strict split checks, review hardening + CSV pack, refreshed v1.1 baselines | Preserved (`artifacts/experiments_v1_1/`) |
-| 5.3 | Ratified annotation-policy remediation (`185` non-test fixes, sidecar metadata), refreshed v1.2 baselines | Engineering complete (`dataset-v1.2-draft`, `145` `needs_review`; human review & challenge PENDING) |
-| 6 | Frozen MiniLM embeddings, cached float32 features, encoder reproducibility | Complete (local ONNX CPU caches for `v1.2` + preserved `v1.1` `train`/`dev`; `cal`/`policy`/`test` sealed) |
-| 7–9 | Dense classifiers / MLP, calibration, OOD/abstention | Planned |
+| 5.3 | Ratified annotation-policy remediation (`185` non-test fixes, sidecar metadata), refreshed v1.2 baselines | Preserved (`dataset-v1.2-draft`, `145` `needs_review`) |
+| 5.4 | Autonomous multi-agent audit, `35` cross-audited corrections, frozen provisional dataset for Phases 7–10 | Complete (`dataset-v1.3-draft`, `148` `needs_review`; human review & challenge PENDING) |
+| 6 | Frozen MiniLM embeddings, cached float32 features, encoder reproducibility | Complete (local ONNX CPU caches for `v1.3` + preserved `v1.1`/`v1.2` `train`/`dev`; `cal`/`policy`/`test` sealed) |
+| 7 | Dense-feature classical classifiers & CPU-only PyTorch MLPs (`48` models compared, `108` trained networks) | Complete (local artifacts; `svm_wordchar_c1_hinge` leads at `0.9016` dev F1) |
+| 8–9 | Independent confidence calibration, OOD/ambiguity abstention & routing policy | Next (Phase 8 calibration) |
 | 10–12 | Dynamic retrieval/ranker, argument extraction, SQLite sandbox | Planned |
 | 13–15 | FastAPI service, ONNX CPU optimization, frozen evaluation & ablations | Planned |
 | 16–19 | React/TS workbench, monitoring, optional MCP, public dry-run demo | Planned |

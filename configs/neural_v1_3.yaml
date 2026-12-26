@@ -1,0 +1,138 @@
+# Phase 7 CPU-Only PyTorch Neural Classifiers (`dataset-v1.3-draft` + frozen MiniLM-L6-v2)
+#
+# Candidate architectures:
+# - Model A (`pt_linear`):          384 -> 30 (11,550 params)
+# - Model B (`pt_mlp64`):           384 -> 64 (ReLU, dropout 0.2) -> 30 (26,590 params)
+# - Model B-bal (`pt_mlp64_bal`):   same as Model B with sqrt-balanced class weights
+# - Model C (`pt_mlp128`):          384 -> 128 (ReLU, dropout 0.25) -> 30 (53,150 params)
+# - Model C-wd (`pt_mlp128_wd`):    same as Model C with AdamW + LayerNorm + label smoothing
+# - Model D (`pt_mlp128_64`):       384 -> 128 -> 64 -> 30 (2-layer comparison, 59,486 params)
+#
+# Every neural model uses identical 5-fold template-aware group CV assignments (`seed=42`)
+# and group-safe inner validation for early stopping (never touching outer val or dev).
+
+suite_name: "phase7_neural_v1_3"
+include_splits:
+  - "train"
+eval_split: "dev"
+sealed_splits:
+  - "calibration"
+  - "policy"
+  - "test"
+use_template_aware_kfold: true
+n_folds: 5
+seed: 42
+seeds:
+  - 42
+  - 101
+  - 202
+num_threads: 4
+top_k: 5
+
+models:
+  # Model A: Linear neural classifier (softmax regression with Adam)
+  - name: "pt_linear"
+    architecture: "linear"
+    input_dim: 384
+    optimizer: "adam"
+    learning_rate: 0.01
+    weight_decay: 0.0001
+    class_weight: "none"
+    batch_size: 32
+    max_epochs: 120
+    patience: 15
+    min_delta: 0.0001
+    inner_val_fraction: 0.15
+    use_early_stopping: true
+
+  # Model B: Small 1-hidden-layer MLP (64 units)
+  - name: "pt_mlp64"
+    architecture: "mlp_1layer"
+    input_dim: 384
+    hidden_dim: 64
+    activation: "relu"
+    dropout: 0.2
+    optimizer: "adam"
+    learning_rate: 0.003
+    weight_decay: 0.0001
+    class_weight: "none"
+    batch_size: 32
+    max_epochs: 100
+    patience: 12
+    min_delta: 0.0001
+    inner_val_fraction: 0.15
+    use_early_stopping: true
+
+  # Model B (balanced): Small MLP with sqrt-balanced class weights
+  - name: "pt_mlp64_sqrtbal"
+    architecture: "mlp_1layer"
+    input_dim: 384
+    hidden_dim: 64
+    activation: "relu"
+    dropout: 0.2
+    optimizer: "adam"
+    learning_rate: 0.003
+    weight_decay: 0.0001
+    class_weight: "sqrt_balanced"
+    batch_size: 32
+    max_epochs: 100
+    patience: 12
+    min_delta: 0.0001
+    inner_val_fraction: 0.15
+    use_early_stopping: true
+
+  # Model C: Medium 1-hidden-layer MLP (128 units)
+  - name: "pt_mlp128"
+    architecture: "mlp_1layer"
+    input_dim: 384
+    hidden_dim: 128
+    activation: "relu"
+    dropout: 0.25
+    optimizer: "adam"
+    learning_rate: 0.003
+    weight_decay: 0.0001
+    class_weight: "none"
+    batch_size: 32
+    max_epochs: 100
+    patience: 12
+    min_delta: 0.0001
+    inner_val_fraction: 0.15
+    use_early_stopping: true
+
+  # Model C (regularized): Medium MLP with AdamW + LayerNorm + GELU
+  - name: "pt_mlp128_adamw_ln"
+    architecture: "mlp_1layer"
+    input_dim: 384
+    hidden_dim: 128
+    activation: "gelu"
+    dropout: 0.25
+    use_layer_norm: true
+    optimizer: "adamw"
+    learning_rate: 0.002
+    weight_decay: 0.01
+    class_weight: "none"
+    batch_size: 32
+    max_epochs: 100
+    patience: 12
+    min_delta: 0.0001
+    inner_val_fraction: 0.15
+    use_early_stopping: true
+
+  # Model D: 2-hidden-layer MLP (depth ablation)
+  - name: "pt_mlp128_64"
+    architecture: "mlp_2layer"
+    input_dim: 384
+    hidden_dim: 128
+    hidden_dim_2: 64
+    activation: "relu"
+    dropout: 0.25
+    optimizer: "adamw"
+    learning_rate: 0.002
+    weight_decay: 0.005
+    class_weight: "none"
+    batch_size: 32
+    max_epochs: 100
+    patience: 12
+    min_delta: 0.0001
+    inner_val_fraction: 0.15
+    use_early_stopping: true

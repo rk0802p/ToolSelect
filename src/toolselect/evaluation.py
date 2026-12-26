@@ -29,6 +29,7 @@ class ScoreKind(StrEnum):
     PROBABILITY_UNCALIBRATED = "probability_uncalibrated"
     LOG_PROBABILITY_UNCALIBRATED = "log_probability_uncalibrated"
     DECISION_FUNCTION = "decision_function"
+    RAW_LOGIT = "raw_logit"
     CALIBRATED_PROBABILITY = "calibrated_probability"
 
 

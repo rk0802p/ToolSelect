@@ -1733,6 +1733,316 @@ def _cmd_benchmark_encoder(args: argparse.Namespace) -> int:
     return 0
 
 
+DEFAULT_DENSE_CONFIG_PATH = Path("configs/dense_baselines_v1_3.yaml")
+DEFAULT_NEURAL_CONFIG_PATH = Path("configs/neural_v1_3.yaml")
+DEFAULT_PHASE7_EXPERIMENTS_DIR = Path("artifacts/experiments_phase7")
+
+
+def _cmd_train_dense(args: argparse.Namespace) -> int:
+    from toolselect.phase7_experiments import (
+        load_dense_suite_config,
+        load_v1_3_phase7_inputs,
+        run_dense_experiment,
+    )
+
+    logger = configure_logging(args.log_level)
+    try:
+        suite = load_dense_suite_config(args.config)
+        emb_cfg = load_embedding_config(args.embedding_config)
+        with _load_cli_catalog(args.catalog) as (catalog, _, _):
+            records, split_manifest, train_f, dev_f = load_v1_3_phase7_inputs(
+                dataset_path=Path(args.dataset),
+                splits_path=Path(args.splits),
+                catalog=catalog,
+                embedding_config=emb_cfg,
+                embeddings_dir=Path(args.embeddings_dir),
+            )
+            models = suite.models
+            if args.model:
+                selected = set(args.model)
+                models = tuple(m for m in suite.models if m.name in selected)
+                if not models:
+                    raise ValueError(f"No dense model matched --model {sorted(selected)}.")
+            results = []
+            for mc in models:
+                logger.info("Training dense model %s (%s)...", mc.name, mc.model_family)
+                res = run_dense_experiment(
+                    mc,
+                    suite,
+                    train_features=train_f,
+                    dev_features=dev_f,
+                    catalog=catalog,
+                    split_manifest=split_manifest,
+                    dataset_records=records,
+                    embedding_config=emb_cfg,
+                    output_dir=Path(args.output_dir),
+                )
+                results.append(res)
+                logger.info(
+                    "  %s: OOF F1=%.4f | Dev F1=%.4f | Acc=%.4f | MRR=%.4f | Params=%d",
+                    mc.name,
+                    res["oof_metrics"]["macro_f1"],
+                    res["dev_metrics"]["macro_f1"],
+                    res["dev_metrics"]["accuracy"],
+                    res["dev_metrics"]["mrr"],
+                    res["parameter_count"],
+                )
+    except Exception as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "suite": suite.suite_name,
+                    "count": len(results),
+                    "runs": [
+                        {
+                            "run_id": r["run_id"],
+                            "model_name": r["model_name"],
+                            "oof_macro_f1": r["oof_metrics"]["macro_f1"],
+                            "dev_macro_f1": r["dev_metrics"]["macro_f1"],
+                            "dev_accuracy": r["dev_metrics"]["accuracy"],
+                            "parameter_count": r["parameter_count"],
+                        }
+                        for r in results
+                    ],
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(f"Completed {len(results)} dense experiment(s) in {args.output_dir}")
+    return 0
+
+
+def _cmd_train_neural(args: argparse.Namespace) -> int:
+    from toolselect.phase7_experiments import (
+        load_neural_suite_config,
+        load_v1_3_phase7_inputs,
+        run_neural_experiment,
+    )
+
+    logger = configure_logging(args.log_level)
+    try:
+        suite = load_neural_suite_config(args.config)
+        emb_cfg = load_embedding_config(args.embedding_config)
+        with _load_cli_catalog(args.catalog) as (catalog, _, _):
+            records, split_manifest, train_f, dev_f = load_v1_3_phase7_inputs(
+                dataset_path=Path(args.dataset),
+                splits_path=Path(args.splits),
+                catalog=catalog,
+                embedding_config=emb_cfg,
+                embeddings_dir=Path(args.embeddings_dir),
+            )
+            models = suite.models
+            if args.model:
+                selected = set(args.model)
+                models = tuple(m for m in suite.models if m.name in selected)
+                if not models:
+                    raise ValueError(f"No neural model matched --model {sorted(selected)}.")
+            seeds = tuple(int(s) for s in args.seed) if args.seed else suite.seeds
+            results = []
+            for mc in models:
+                for seed in seeds:
+                    logger.info(
+                        "Training neural model %s (%s, seed=%d)...",
+                        mc.name,
+                        mc.architecture,
+                        seed,
+                    )
+                    res = run_neural_experiment(
+                        mc,
+                        suite,
+                        train_features=train_f,
+                        dev_features=dev_f,
+                        catalog=catalog,
+                        split_manifest=split_manifest,
+                        dataset_records=records,
+                        embedding_config=emb_cfg,
+                        seed=seed,
+                        output_dir=Path(args.output_dir),
+                    )
+                    results.append(res)
+                    logger.info(
+                        "  %s (seed=%d): OOF F1=%.4f | Dev F1=%.4f | Acc=%.4f | "
+                        "Params=%d | BestEp=%s | dW=%.3f",
+                        mc.name,
+                        seed,
+                        res["oof_metrics"]["macro_f1"],
+                        res["dev_metrics"]["macro_f1"],
+                        res["dev_metrics"]["accuracy"],
+                        res["parameter_count"],
+                        res["training"]["full_best_epoch"],
+                        res["training"]["full_weight_update_l2_norm"],
+                    )
+    except Exception as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "suite": suite.suite_name,
+                    "count": len(results),
+                    "runs": [
+                        {
+                            "run_id": r["run_id"],
+                            "model_name": r["model_name"],
+                            "seed": r["seed"],
+                            "oof_macro_f1": r["oof_metrics"]["macro_f1"],
+                            "dev_macro_f1": r["dev_metrics"]["macro_f1"],
+                            "dev_accuracy": r["dev_metrics"]["accuracy"],
+                            "parameter_count": r["parameter_count"],
+                            "weight_update_l2_norm": r["training"]["full_weight_update_l2_norm"],
+                        }
+                        for r in results
+                    ],
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(f"Completed {len(results)} neural run(s) in {args.output_dir}")
+    return 0
+
+
+def _cmd_compare_phase7(args: argparse.Namespace) -> int:
+    from toolselect.phase7_experiments import (
+        compare_with_classical_baselines,
+        load_phase7_experiments,
+    )
+
+    logger = configure_logging(args.log_level)
+    try:
+        exps = load_phase7_experiments(args.experiments_dir)
+        summary = compare_with_classical_baselines(exps, args.classical_dir)
+    except Exception as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(json.dumps(summary, indent=2))
+    else:
+        print(f"Comparing {summary['n_total']} models (sorted by Dev Macro F1):")
+        print(f"{'Model':<34} {'Suite':<20} {'OOF F1':>8} {'Dev F1':>8} {'Acc':>8} {'MRR':>8}")
+        for r in summary["models"][: args.top]:
+            print(
+                f"{r['model_name']:<34} {r['suite']!s:<20} "
+                f"{(r['oof_macro_f1'] or 0):.4f}   {(r['dev_macro_f1'] or 0):.4f}   "
+                f"{(r['dev_accuracy'] or 0):.4f}   {(r['dev_mrr'] or 0):.4f}"
+            )
+    return 0
+
+
+def _cmd_predict_phase7(args: argparse.Namespace) -> int:
+    from toolselect.phase7_experiments import load_verified_phase7_model
+
+    logger = configure_logging(args.log_level)
+    try:
+        model, exp = load_verified_phase7_model(args.model_dir)
+        emb_cfg = load_embedding_config(args.embedding_config)
+        if args.local_files_only:
+            emb_cfg = emb_cfg.model_copy(update={"local_files_only": True})
+        encoder = FrozenMiniLMEncoder(emb_cfg)
+        emb = encoder.encode_texts([args.text])
+        preds = model.predict_features(emb, ["cli_query"], top_k=args.top_k)
+        pred = preds[0]
+    except Exception as exc:
+        logger.error("%s", exc)
+        return 1
+
+    payload = {
+        "model_run_id": exp["run_id"],
+        "score_kind": pred.score_kind.value,
+        "text": args.text,
+        "predicted_tool": pred.predicted_tool,
+        "candidates": [
+            {"rank": c.rank, "tool_id": c.tool_id, "score": round(c.score, 6)}
+            for c in pred.candidates
+        ],
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"Model: {exp['run_id']} ({pred.score_kind.value})")
+        for c in payload["candidates"]:
+            print(f"  #{c['rank']} {c['tool_id']:<34} {c['score']:>10.6f}")
+    return 0
+
+
+def _cmd_inspect_phase7_model(args: argparse.Namespace) -> int:
+    from toolselect.phase7_experiments import load_verified_phase7_model
+
+    logger = configure_logging(args.log_level)
+    try:
+        _, exp = load_verified_phase7_model(args.model_dir)
+    except Exception as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(json.dumps(exp, indent=2))
+    else:
+        print(f"Run ID:        {exp['run_id']}")
+        print(f"Family:        {exp['model_family']} ({exp['kind']})")
+        print(f"Score kind:    {exp['score_kind']}")
+        print(f"Dataset hash:  {exp['dataset']['hash'][:16]}...")
+        print(f"Parameters:    {exp['parameter_count']}")
+        print(f"OOF Macro F1:  {exp['oof_metrics']['macro_f1']:.4f}")
+        print(f"Dev Macro F1:  {exp['dev_metrics']['macro_f1']:.4f}")
+        print(f"Dev Accuracy:  {exp['dev_metrics']['accuracy']:.4f}")
+        print(f"Dev MRR:       {exp['dev_metrics']['mrr']:.4f}")
+        print(f"Artifact B:    {exp['artifact']['bytes']}")
+        if exp["kind"] == "pytorch_neural":
+            tr = exp["training"]
+            print(
+                f"Training:      best_epoch={tr['full_best_epoch']} "
+                f"val_loss={tr['full_best_val_loss']} dW_l2={tr['full_weight_update_l2_norm']}"
+            )
+    return 0
+
+
+def _cmd_benchmark_phase7(args: argparse.Namespace) -> int:
+    from toolselect.phase7_experiments import (
+        benchmark_end_to_end_live,
+        load_verified_phase7_model,
+    )
+
+    logger = configure_logging(args.log_level)
+    try:
+        model, exp = load_verified_phase7_model(args.model_dir)
+        emb_cfg = load_embedding_config(args.embedding_config)
+        if args.local_files_only:
+            emb_cfg = emb_cfg.model_copy(update={"local_files_only": True})
+        encoder = FrozenMiniLMEncoder(emb_cfg)
+        live = benchmark_end_to_end_live(
+            encoder,
+            lambda xb, ids: model.predict_features(xb, ids, top_k=args.top_k),
+            warmup_runs=args.warmup,
+            measure_repeats=args.repeats,
+            num_threads=args.num_threads,
+        )
+    except Exception as exc:
+        logger.error("%s", exc)
+        return 1
+
+    out = {"run_id": exp["run_id"], "cached": exp.get("benchmark_cached"), "live": live}
+    if args.json:
+        print(json.dumps(out, indent=2))
+    else:
+        print(f"Benchmark: {exp['run_id']}")
+        print(
+            f"  End-to-end mean={live['total_latency_ms']['mean']:.3f} ms "
+            f"(encoder={live['encoder_latency_ms']['mean']:.3f} ms, "
+            f"classifier={live['classifier_latency_ms']['mean']:.3f} ms, "
+            f"p95={live['total_latency_ms']['p95']:.3f} ms)"
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -2145,6 +2455,81 @@ def build_parser() -> argparse.ArgumentParser:
     bench_enc_parser.add_argument("--illustrative-similarity", action="store_true")
     bench_enc_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     bench_enc_parser.set_defaults(handler=_cmd_benchmark_encoder)
+
+    td_parser = subparsers.add_parser(
+        "train-dense",
+        help="Train dense-feature classical classifiers on verified MiniLM caches (Phase 7).",
+    )
+    td_parser.add_argument("--config", default=str(DEFAULT_DENSE_CONFIG_PATH))
+    td_parser.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    td_parser.add_argument("--dataset", default=str(DEFAULT_DATASET_PATH))
+    td_parser.add_argument("--splits", default=str(DEFAULT_SPLIT_MANIFEST_PATH))
+    td_parser.add_argument("--embeddings-dir", default=str(DEFAULT_EMBEDDINGS_DIR))
+    td_parser.add_argument("--catalog", default=None)
+    td_parser.add_argument("--output-dir", default=str(DEFAULT_PHASE7_EXPERIMENTS_DIR))
+    td_parser.add_argument("--model", action="append", default=None)
+    td_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    td_parser.set_defaults(handler=_cmd_train_dense)
+
+    tn_parser = subparsers.add_parser(
+        "train-neural",
+        help="Train CPU-only PyTorch neural classifiers on verified MiniLM caches (Phase 7).",
+    )
+    tn_parser.add_argument("--config", default=str(DEFAULT_NEURAL_CONFIG_PATH))
+    tn_parser.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    tn_parser.add_argument("--dataset", default=str(DEFAULT_DATASET_PATH))
+    tn_parser.add_argument("--splits", default=str(DEFAULT_SPLIT_MANIFEST_PATH))
+    tn_parser.add_argument("--embeddings-dir", default=str(DEFAULT_EMBEDDINGS_DIR))
+    tn_parser.add_argument("--catalog", default=None)
+    tn_parser.add_argument("--output-dir", default=str(DEFAULT_PHASE7_EXPERIMENTS_DIR))
+    tn_parser.add_argument("--model", action="append", default=None)
+    tn_parser.add_argument("--seed", action="append", default=None)
+    tn_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    tn_parser.set_defaults(handler=_cmd_train_neural)
+
+    cmp_p7 = subparsers.add_parser(
+        "compare-phase7",
+        help="Compare Phase 7 dense/neural models alongside v1.3 classical baselines.",
+    )
+    cmp_p7.add_argument("--experiments-dir", default=str(DEFAULT_PHASE7_EXPERIMENTS_DIR))
+    cmp_p7.add_argument("--classical-dir", default=str(DEFAULT_EXPERIMENTS_DIR))
+    cmp_p7.add_argument("--top", type=int, default=30)
+    cmp_p7.add_argument("--json", action="store_true", help="Emit JSON output.")
+    cmp_p7.set_defaults(handler=_cmd_compare_phase7)
+
+    pred_p7 = subparsers.add_parser(
+        "predict-phase7",
+        help="Run live text -> ONNX MiniLM -> Phase 7 classifier prediction.",
+    )
+    pred_p7.add_argument("--model-dir", required=True)
+    pred_p7.add_argument("--text", required=True)
+    pred_p7.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    pred_p7.add_argument("--top-k", type=int, default=5)
+    pred_p7.add_argument("--local-files-only", action="store_true")
+    pred_p7.add_argument("--json", action="store_true", help="Emit JSON output.")
+    pred_p7.set_defaults(handler=_cmd_predict_phase7)
+
+    insp_p7 = subparsers.add_parser(
+        "inspect-phase7-model",
+        help="Verify checksum and inspect metadata of a saved Phase 7 model run.",
+    )
+    insp_p7.add_argument("--model-dir", required=True)
+    insp_p7.add_argument("--json", action="store_true", help="Emit JSON output.")
+    insp_p7.set_defaults(handler=_cmd_inspect_phase7_model)
+
+    bench_p7 = subparsers.add_parser(
+        "benchmark-phase7",
+        help="Benchmark live end-to-end encoder + classifier latency for a Phase 7 run.",
+    )
+    bench_p7.add_argument("--model-dir", required=True)
+    bench_p7.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    bench_p7.add_argument("--warmup", type=int, default=3)
+    bench_p7.add_argument("--repeats", type=int, default=2)
+    bench_p7.add_argument("--num-threads", type=int, default=4)
+    bench_p7.add_argument("--top-k", type=int, default=5)
+    bench_p7.add_argument("--local-files-only", action="store_true")
+    bench_p7.add_argument("--json", action="store_true", help="Emit JSON output.")
+    bench_p7.set_defaults(handler=_cmd_benchmark_phase7)
 
     return parser
 

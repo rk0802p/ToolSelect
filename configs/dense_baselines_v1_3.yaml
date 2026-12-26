@@ -1,0 +1,111 @@
+# Phase 7 Dense-Feature Classical Classifiers (`dataset-v1.3-draft` + frozen MiniLM-L6-v2)
+#
+# Uses the exact same 5-fold template-aware group CV assignments (`seed=42`)
+# as Phase 5.4 TF-IDF baselines. `calibration`, `policy`, and `test` stay SEALED.
+# Embeddings are frozen 384-dim L2-normalized float32 vectors from Phase 6 caches.
+
+suite_name: "phase7_dense_v1_3"
+include_splits:
+  - "train"
+eval_split: "dev"
+sealed_splits:
+  - "calibration"
+  - "policy"
+  - "test"
+use_template_aware_kfold: true
+n_folds: 5
+seed: 42
+num_threads: 4
+top_k: 5
+
+models:
+  # Logistic Regression (L2 regularization sweep + class weighting)
+  - name: "dense_lr_c1"
+    model_family: "logistic_regression"
+    c: 1.0
+    solver: "lbfgs"
+    max_iter: 2000
+    random_state: 42
+
+  - name: "dense_lr_c5"
+    model_family: "logistic_regression"
+    c: 5.0
+    solver: "lbfgs"
+    max_iter: 2000
+    random_state: 42
+
+  - name: "dense_lr_c10"
+    model_family: "logistic_regression"
+    c: 10.0
+    solver: "lbfgs"
+    max_iter: 2000
+    random_state: 42
+
+  - name: "dense_lr_c10_bal"
+    model_family: "logistic_regression"
+    c: 10.0
+    class_weight: "balanced"
+    solver: "lbfgs"
+    max_iter: 2000
+    random_state: 42
+
+  - name: "dense_lr_c25"
+    model_family: "logistic_regression"
+    c: 25.0
+    solver: "lbfgs"
+    max_iter: 2000
+    random_state: 42
+
+  # Linear SVM (squared_hinge vs hinge, C sweep, class weighting)
+  - name: "dense_svm_c0.5"
+    model_family: "linear_svc"
+    c: 0.5
+    loss: "squared_hinge"
+    max_iter: 3000
+    random_state: 42
+
+  - name: "dense_svm_c1"
+    model_family: "linear_svc"
+    c: 1.0
+    loss: "squared_hinge"
+    max_iter: 3000
+    random_state: 42
+
+  - name: "dense_svm_c3"
+    model_family: "linear_svc"
+    c: 3.0
+    loss: "squared_hinge"
+    max_iter: 3000
+    random_state: 42
+
+  - name: "dense_svm_c1_bal"
+    model_family: "linear_svc"
+    c: 1.0
+    class_weight: "balanced"
+    loss: "squared_hinge"
+    max_iter: 3000
+    random_state: 42
+
+  - name: "dense_svm_c1_hinge"
+    model_family: "linear_svc"
+    c: 1.0
+    loss: "hinge"
+    max_iter: 3000
+    random_state: 42
+
+  # Nearest-Centroid (prototype baseline, no shrinkage vs light shrinkage)
+  - name: "dense_centroid"
+    model_family: "nearest_centroid"
+
+  # K-Nearest Neighbors (non-parametric cosine similarity baseline)
+  - name: "dense_knn_k5_cos_dist"
+    model_family: "knn"
+    n_neighbors: 5
+    metric: "cosine"
+    weights: "distance"
+
+  - name: "dense_knn_k11_cos_dist"
+    model_family: "knn"
+    n_neighbors: 11
+    metric: "cosine"
+    weights: "distance"
