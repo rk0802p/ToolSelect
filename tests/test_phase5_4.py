@@ -55,7 +55,13 @@ def test_v1_3_manifest_hashes_and_freeze_status() -> None:
     assert manifest["split_manifest_hash"] == EXPECTED_V1_3_SPLIT_HASH
     assert v1_3_split.content_hash() == EXPECTED_V1_3_SPLIT_HASH
     assert manifest["status"] == "frozen_provisional_experimental_phases_7_to_10"
-    assert manifest["dataset_file_sha256"] == hashlib.sha256(V1_3_PATH.read_bytes()).hexdigest()
+    raw_bytes = V1_3_PATH.read_bytes()
+    # Git stores JSONL with LF in the index (i/lf) and checks out CRLF on Windows (w/crlf);
+    # verify both the line-ending-normalized canonical hash and the CRLF manifest hash.
+    lf_bytes = raw_bytes.replace(b"\r\n", b"\n")
+    crlf_bytes = lf_bytes.replace(b"\n", b"\r\n")
+    assert hashlib.sha256(lf_bytes).hexdigest() == EXPECTED_V1_3_HASH
+    assert manifest["dataset_file_sha256"] == hashlib.sha256(crlf_bytes).hexdigest()
     assert validate_dataset_records(v1_3, catalog) == []
     assert (
         verify_split_manifest(
