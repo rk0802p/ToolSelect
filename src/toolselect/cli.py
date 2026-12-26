@@ -1,8 +1,7 @@
-"""Command-line interface for ToolSelect (Phase 5.3 v1.2 defaults & Phase 6 frozen embeddings).
+"""Command-line interface for ToolSelect (Phases 1-8 on frozen dataset-v1.3-draft).
 
-Only real, implemented commands are exposed here. Neural head, calibration,
-OOD, retrieval, sandbox, API, and ONNX export commands will be added in their
-respective phases.
+Only real, implemented commands are exposed here. OOD, retrieval, sandbox, API,
+and ONNX model export commands will be added in their respective phases.
 """
 
 from __future__ import annotations
@@ -191,14 +190,16 @@ def collect_runtime_info() -> dict[str, Any]:
         "machine": platform.machine(),
         "cpu_count_logical": os.cpu_count(),
         "current_catalog": "catalog/tools_v2.json",
-        "current_dataset": "dataset-v1.3-draft (frozen provisional, unreviewed)",
+        "current_dataset": (
+            "dataset-v1.3-draft (frozen provisional, autonomous verification closed)"
+        ),
         "current_split_manifest": "data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json",
         "current_baselines_config": "configs/baselines_v1_3.yaml",
         "current_embeddings_config": "configs/embeddings_minilm_l6_v2.yaml",
         "phase_status": (
-            "Phase 5.4 frozen provisional dataset + Phase 6 frozen embeddings "
-            "(dataset-v1.3-draft + catalog/tools_v2.json, human review pending, "
-            "frozen for Phases 7-10)"
+            "Phase 8 confidence calibration complete on frozen dataset-v1.3-draft + "
+            "catalog/tools_v2.json (autonomous dataset verification closed; human "
+            "verification optional future enhancement; Phase 9 next)"
         ),
     }
 
@@ -1736,6 +1737,8 @@ def _cmd_benchmark_encoder(args: argparse.Namespace) -> int:
 DEFAULT_DENSE_CONFIG_PATH = Path("configs/dense_baselines_v1_3.yaml")
 DEFAULT_NEURAL_CONFIG_PATH = Path("configs/neural_v1_3.yaml")
 DEFAULT_PHASE7_EXPERIMENTS_DIR = Path("artifacts/experiments_phase7")
+DEFAULT_CALIBRATION_CONFIG_PATH = Path("configs/calibration_v1_3.yaml")
+DEFAULT_CALIBRATION_OUTPUT_DIR = Path("artifacts/calibration_phase8")
 
 
 def _cmd_train_dense(args: argparse.Namespace) -> int:
@@ -2043,13 +2046,254 @@ def _cmd_benchmark_phase7(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_calibrate_fit(args: argparse.Namespace) -> int:
+    from toolselect.calibration import CalibrationError
+    from toolselect.phase8_experiments import (
+        load_calibration_suite_config,
+        run_phase8_calibration_suite,
+    )
+
+    try:
+        cfg = load_calibration_suite_config(args.config)
+        report = run_phase8_calibration_suite(
+            cfg,
+            allow_calibration=bool(args.allow_calibration),
+            authorization_reason=args.authorization_reason,
+        )
+    except (CalibrationError, ValueError, RuntimeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    cc = report["calibration_counts"]
+    print(
+        f"Calibration suite complete: {report['suite_name']} | "
+        f"total={cc['total']} supported={cc['supported']} non_supported={cc['non_supported']}"
+    )
+    for c in report["candidates"]:
+        ref = c["methods"][c["reference_method"]]["oof_metrics"]
+        sel = c["methods"][c["selected_method"]]["oof_metrics"]
+        print(
+            f"  {c['id']:28s} ({c['score_kind']:24s}) | "
+            f"{c['selected_method']:24s} | "
+            f"NLL {ref['nll']:.4f} -> {sel['nll']:.4f} | "
+            f"ECE {ref['ece_uniform']['ece']:.4f} -> {sel['ece_uniform']['ece']:.4f}"
+        )
+    return 0
+
+
+def _cmd_calibrate_compare(args: argparse.Namespace) -> int:
+    summary_path = Path(args.output_dir) / "phase8_comparison.json"
+    if not summary_path.is_file():
+        print(f"ERROR: Calibration comparison file not found: {summary_path}", file=sys.stderr)
+        return 1
+    report = json.loads(summary_path.read_text(encoding="utf-8"))
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    print(f"Phase 8 Calibration Comparison — {report['suite_name']}")
+    print(
+        f"Dataset: {report['dataset']['version']} ({report['dataset']['hash'][:12]}...) | "
+        f"Calibration: {report['calibration_counts']['supported']} supported / "
+        f"{report['calibration_counts']['non_supported']} non-supported"
+    )
+    print(
+        f"{'Model':30s} {'Method':25s} {'NLL (ref->cal)':18s} "
+        f"{'Brier (ref->cal)':18s} {'ECE-u (ref->cal)':18s} {'Acc':6s}"
+    )
+    for c in report["candidates"]:
+        ref = c["methods"][c["reference_method"]]["oof_metrics"]
+        sel = c["methods"][c["selected_method"]]["oof_metrics"]
+        tag = f"{c['id']}*" if c["exploratory_seed_selected"] else c["id"]
+        print(
+            f"{tag:30s} {c['selected_method']:25s} "
+            f"{ref['nll']:.4f}->{sel['nll']:.4f}   "
+            f"{ref['brier_score']:.4f}->{sel['brier_score']:.4f}   "
+            f"{ref['ece_uniform']['ece']:.4f}->{sel['ece_uniform']['ece']:.4f}   "
+            f"{sel['classification']['accuracy']:.4f}"
+        )
+    return 0
+
+
+def _cmd_calibrate_inspect(args: argparse.Namespace) -> int:
+    from toolselect.calibration import CalibrationError, load_calibrator_artifact
+
+    try:
+        cal, labels, meta = load_calibrator_artifact(args.artifact)
+    except CalibrationError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    payload = {
+        "artifact": str(args.artifact),
+        "checksum_verified": True,
+        "calibrator": cal.to_dict(),
+        "label_count": len(labels),
+        "metadata": meta,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+        return 0
+    print(f"Calibrator artifact valid: {args.artifact}")
+    print(f"  candidate_id:  {meta.get('candidate_id')}")
+    print(f"  score_kind:    {cal.score_kind.value}")
+    print(f"  method:        {cal.method.value} | params={cal.params}")
+    print(f"  classes:       {len(labels)}")
+    print(f"  OOF NLL:       {meta.get('oof_nll_reference')} -> {meta.get('oof_nll_selected')}")
+    print(
+        f"  OOF ECE (u):   {meta.get('oof_ece_uniform_reference')} -> "
+        f"{meta.get('oof_ece_uniform_selected')}"
+    )
+    print(f"  base_hash:     {str(meta.get('base_model_artifact_hash'))[:16]}...")
+    return 0
+
+
+def _cmd_calibrate_predict(args: argparse.Namespace) -> int:
+    import numpy as np
+
+    from toolselect.calibration import (
+        CalibrationError,
+        load_calibrator_artifact,
+        stable_softmax,
+        transform_scores,
+    )
+    from toolselect.dense import DenseSklearnClassifier
+    from toolselect.evaluation import ScoreKind, rank_scores
+    from toolselect.neural import NeuralToolClassifier
+    from toolselect.phase8_experiments import _base_model_artifact_hash
+
+    try:
+        cal, labels, meta = load_calibrator_artifact(args.artifact)
+        model_kind = str(meta.get("model_kind"))
+        base_dir = Path(args.model_dir or meta.get("base_model_artifact_dir", ""))
+        base_hash, _ = _base_model_artifact_hash(base_dir, model_kind)
+        if base_hash != meta.get("base_model_artifact_hash"):
+            raise CalibrationError("Base model artifact hash does not match calibrator metadata.")
+
+        if model_kind == "classical_sklearn":
+            model, _ = load_model_artifact(base_dir / "model.joblib")
+            if model.score_kind != cal.score_kind:
+                raise CalibrationError("Base model score_kind mismatch.")
+            if cal.score_kind == ScoreKind.DECISION_FUNCTION:
+                raw_vec = np.asarray(
+                    model.pipeline.decision_function([args.text]), dtype=np.float64
+                )
+            else:
+                raw_vec = np.asarray(model.pipeline.predict_proba([args.text]), dtype=np.float64)
+        else:
+            emb_cfg = load_embedding_config(args.embedding_config)
+            encoder = FrozenMiniLMEncoder(
+                emb_cfg,
+                local_files_only=bool(args.local_files_only),
+            )
+            emb = encoder.encode_texts([args.text])
+            if model_kind == "dense_sklearn":
+                clf = DenseSklearnClassifier.load(base_dir / "model.joblib")
+                out = clf.score_matrix(emb)
+                raw_vec = np.asarray(out[0] if isinstance(out, tuple) else out, dtype=np.float64)
+            else:
+                nn_clf = NeuralToolClassifier.load(base_dir / "model")
+                raw_vec = np.asarray(nn_clf.predict_logits(emb), dtype=np.float64)
+
+        cal_probs = transform_scores(raw_vec, cal)[0]
+        if cal.score_kind == ScoreKind.PROBABILITY_UNCALIBRATED:
+            uncal_probs = raw_vec[0]
+        else:
+            uncal_probs = stable_softmax(raw_vec, temperature=1.0)[0]
+        ranked_cal = rank_scores(labels, cal_probs.tolist(), top_k=args.top_k)
+        ranked_raw = rank_scores(labels, raw_vec[0].tolist(), top_k=args.top_k)
+    except (CalibrationError, EncoderError, ValueError, RuntimeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    payload = {
+        "text": args.text,
+        "candidate_id": meta.get("candidate_id"),
+        "raw_score_kind": cal.score_kind.value,
+        "calibrator_method": cal.method.value,
+        "note": (
+            "Closed-set calibrated P(Y=k | x, supported). "
+            "NOT an OOD decision, NOT authorization, and NO tool executed."
+        ),
+        "rankings": [
+            {
+                "rank": cand.rank,
+                "tool_id": cand.tool_id,
+                "calibrated_probability": round(cand.score, 6),
+                "uncalibrated_reference_prob": round(
+                    float(uncal_probs[labels.index(cand.tool_id)]), 6
+                ),
+                "raw_score": round(float(raw_vec[0, labels.index(cand.tool_id)]), 6),
+            }
+            for cand in ranked_cal
+        ],
+        "top1_raw_tool": ranked_raw[0].tool_id,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+        return 0
+    print(f"Calibrated prediction ({meta.get('candidate_id')} | {cal.method.value})")
+    print(f"  raw_score_kind: {cal.score_kind.value} (NO tool executed; NOT authorization)")
+    for row in payload["rankings"]:
+        print(
+            f"  #{row['rank']} {row['tool_id']:32s} "
+            f"cal_p={row['calibrated_probability']:.4f} | "
+            f"ref_p={row['uncalibrated_reference_prob']:.4f} | "
+            f"raw={row['raw_score']:.4f}"
+        )
+    return 0
+
+
+def _cmd_calibrate_benchmark(args: argparse.Namespace) -> int:
+    import numpy as np
+
+    from toolselect.calibration import CalibrationError, load_calibrator_artifact
+    from toolselect.phase8_experiments import _benchmark_transform_latency
+
+    try:
+        cal, labels, meta = load_calibrator_artifact(args.artifact)
+        rng = np.random.default_rng(42)
+        dummy = rng.normal(size=(args.batch_size, len(labels))).astype(np.float64)
+        if cal.score_kind.value == "probability_uncalibrated":
+            e = np.exp(dummy - np.max(dummy, axis=1, keepdims=True))
+            dummy = e / np.sum(e, axis=1, keepdims=True)
+        bench = _benchmark_transform_latency(dummy, cal, repeats=args.repeats)
+    except (CalibrationError, ValueError, RuntimeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    payload = {
+        "artifact": str(args.artifact),
+        "artifact_size_bytes": Path(args.artifact).stat().st_size,
+        "candidate_id": meta.get("candidate_id"),
+        "method": cal.method.value,
+        "benchmark": bench,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+        return 0
+    print(
+        f"Calibration overhead: {meta.get('candidate_id')} ({cal.method.value}) | "
+        f"size={payload['artifact_size_bytes']} B"
+    )
+    print(f"  single: mean={bench['single_mean_ms']:.4f} ms | p95={bench['single_p95_ms']:.4f} ms")
+    print(
+        f"  batch({int(bench['batch_size'])}): mean={bench['batch_mean_ms']:.4f} ms | "
+        f"p95={bench['batch_p95_ms']:.4f} ms"
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
         prog="toolselect",
         description=(
             "ToolSelect — CPU-first, trainable tool selection and routing engine "
-            "(Phase 5.3 & Phase 6: catalog v2, dataset-v1.2-draft, baselines & frozen embeddings)."
+            "(Phases 1-8: catalog v2, frozen dataset-v1.3-draft, baselines, "
+            "frozen embeddings, dense/neural models & confidence calibration)."
         ),
     )
     parser.add_argument(
@@ -2530,6 +2774,55 @@ def build_parser() -> argparse.ArgumentParser:
     bench_p7.add_argument("--local-files-only", action="store_true")
     bench_p7.add_argument("--json", action="store_true", help="Emit JSON output.")
     bench_p7.set_defaults(handler=_cmd_benchmark_phase7)
+
+    cal_fit = subparsers.add_parser(
+        "calibrate-fit",
+        help="Fit and cross-fit Phase 8 confidence calibrators on the calibration split.",
+    )
+    cal_fit.add_argument("--config", default=str(DEFAULT_CALIBRATION_CONFIG_PATH))
+    cal_fit.add_argument("--allow-calibration", action="store_true")
+    cal_fit.add_argument("--authorization-reason", default=None)
+    cal_fit.add_argument("--json", action="store_true", help="Emit JSON output.")
+    cal_fit.set_defaults(handler=_cmd_calibrate_fit)
+
+    cal_cmp = subparsers.add_parser(
+        "calibrate-compare",
+        help="Display Phase 8 out-of-fold calibration comparison table.",
+    )
+    cal_cmp.add_argument("--output-dir", default=str(DEFAULT_CALIBRATION_OUTPUT_DIR))
+    cal_cmp.add_argument("--json", action="store_true", help="Emit JSON output.")
+    cal_cmp.set_defaults(handler=_cmd_calibrate_compare)
+
+    cal_insp = subparsers.add_parser(
+        "calibrate-inspect",
+        help="Verify checksum and inspect a saved Phase 8 calibrator artifact.",
+    )
+    cal_insp.add_argument("--artifact", required=True)
+    cal_insp.add_argument("--json", action="store_true", help="Emit JSON output.")
+    cal_insp.set_defaults(handler=_cmd_calibrate_inspect)
+
+    cal_pred = subparsers.add_parser(
+        "calibrate-predict",
+        help="Generate calibrated closed-set tool probabilities (no tool execution).",
+    )
+    cal_pred.add_argument("--artifact", required=True)
+    cal_pred.add_argument("--model-dir", default=None)
+    cal_pred.add_argument("--text", required=True)
+    cal_pred.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    cal_pred.add_argument("--top-k", type=int, default=5)
+    cal_pred.add_argument("--local-files-only", action="store_true")
+    cal_pred.add_argument("--json", action="store_true", help="Emit JSON output.")
+    cal_pred.set_defaults(handler=_cmd_calibrate_predict)
+
+    cal_bench = subparsers.add_parser(
+        "calibrate-benchmark",
+        help="Benchmark transformation latency and size of a saved calibrator artifact.",
+    )
+    cal_bench.add_argument("--artifact", required=True)
+    cal_bench.add_argument("--batch-size", type=int, default=454)
+    cal_bench.add_argument("--repeats", type=int, default=200)
+    cal_bench.add_argument("--json", action="store_true", help="Emit JSON output.")
+    cal_bench.set_defaults(handler=_cmd_calibrate_benchmark)
 
     return parser
 

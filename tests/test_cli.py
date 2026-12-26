@@ -50,11 +50,14 @@ def test_cli_info_json(capsys: pytest.CaptureFixture[str]) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert payload["package"] == "toolselect"
     assert payload["version"] == toolselect.__version__
-    assert "phase 5.4" in payload["phase_status"].lower()
-    assert "phase 6" in payload["phase_status"].lower()
-    assert "human review pending" in payload["phase_status"].lower()
+    assert "phase 8" in payload["phase_status"].lower()
+    assert "autonomous dataset verification closed" in payload["phase_status"].lower()
+    assert "optional future enhancement" in payload["phase_status"].lower()
     assert payload["current_catalog"] == "catalog/tools_v2.json"
-    assert payload["current_dataset"] == "dataset-v1.3-draft (frozen provisional, unreviewed)"
+    assert (
+        payload["current_dataset"]
+        == "dataset-v1.3-draft (frozen provisional, autonomous verification closed)"
+    )
     assert (
         payload["current_split_manifest"]
         == "data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json"

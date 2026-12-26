@@ -1,0 +1,90 @@
+# ToolSelect Phase 8 — Confidence Calibration & Reliability Evaluation Config
+# Frozen dataset-v1.3-draft + catalog/tools_v2.json (30 supported tools)
+# Policy-selection, test, and AI-authored challenge sets remain strictly SEALED.
+
+suite_name: "phase8_calibration_v1_3"
+calibration_split: "calibration"
+sealed_splits:
+  - "policy"
+  - "test"
+  - "pilot_test"
+
+dataset_file: "data/v1_3_draft/dataset_v1_3_draft.jsonl"
+catalog_file: "catalog/tools_v2.json"
+split_manifest_file: "data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json"
+embeddings_config_file: "configs/embeddings_minilm_l6_v2.yaml"
+calibration_cache_dir: "artifacts/embeddings/minilm_l6_v2__dataset_v1_3_draft__calibration"
+output_dir: "artifacts/calibration_phase8"
+
+cross_fit:
+  n_folds: 5
+  seed: 42
+  include_template_families: true
+
+metrics:
+  n_bins: 10
+  adaptive_n_bins: 10
+  min_per_class_support: 10
+  n_bootstrap: 500
+  bootstrap_seed: 42
+  primary_selection_metric: "nll"
+
+# Exact candidate artifacts locked BEFORE inspecting calibration split metrics.
+candidates:
+  - id: "svm_wordchar_c1_hinge"
+    artifact_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__svm_wordchar_c1_hinge"
+    model_kind: "classical_sklearn"
+    score_kind: "decision_function"
+    requires_embeddings: false
+    exploratory_seed_selected: false
+    selection_rationale: "Strongest sparse TF-IDF baseline (Dev Macro F1 0.9016, OOF 0.8589, 0 convergence warnings, zero encoder latency)."
+    methods:
+      - "softmax_reference"
+      - "temperature_scaling"
+      - "platt_sigmoid_shared"
+
+  - id: "lr_wordchar_c10_bal"
+    artifact_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__lr_wordchar_c10_bal"
+    model_kind: "classical_sklearn"
+    score_kind: "probability_uncalibrated"
+    requires_embeddings: false
+    exploratory_seed_selected: false
+    selection_rationale: "Strong probabilistic sparse TF-IDF baseline (Dev Macro F1 0.8970, OOF 0.8540, R@5=1.0000)."
+    methods:
+      - "identity_probability"
+      - "temperature_scaling_logp"
+      - "shrinkage_blend"
+
+  - id: "pt_mlp128_adamw_ln__seed202"
+    artifact_dir: "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128_adamw_ln__seed202"
+    model_kind: "pytorch_neural"
+    score_kind: "raw_logit"
+    requires_embeddings: true
+    exploratory_seed_selected: false
+    selection_rationale: "Most stable neural architecture across seeds (dev std +/-0.0042, highest neural OOF mean 0.8211); seed 202 selected strictly by predefined highest 5-fold OOF Macro F1 (0.8258 vs 0.8203/0.8172)."
+    methods:
+      - "softmax_reference"
+      - "temperature_scaling"
+
+  - id: "pt_mlp128__seed202"
+    artifact_dir: "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128__seed202"
+    model_kind: "pytorch_neural"
+    score_kind: "raw_logit"
+    requires_embeddings: true
+    exploratory_seed_selected: true
+    selection_rationale: "EXPLORATORY ONLY: strongest single observed dev neural run (0.8814). Not an unbiased estimate of typical pt_mlp128 performance (3-seed mean 0.8562 +/- 0.0333)."
+    methods:
+      - "softmax_reference"
+      - "temperature_scaling"
+
+  - id: "dense_lr_c10_bal"
+    artifact_dir: "artifacts/experiments_phase7/phase7_dense_v1_3__dense_lr_c10_bal"
+    model_kind: "dense_sklearn"
+    score_kind: "probability_uncalibrated"
+    requires_embeddings: true
+    exploratory_seed_selected: false
+    selection_rationale: "Compact dense linear control on frozen MiniLM embeddings (48.5 KB, Dev Macro F1 0.8322, OOF 0.8237)."
+    methods:
+      - "identity_probability"
+      - "temperature_scaling_logp"
+      - "shrinkage_blend"

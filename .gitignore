@@ -51,6 +51,8 @@ Desktop.ini
 /artifacts/experiments_v1_2/
 /artifacts/experiments_v1_3/
 /artifacts/experiments_phase7/
+/artifacts/calibration_phase8/
+/artifacts/audit/
 /artifacts/checkpoints/
 /artifacts/onnx/
 /artifacts/embeddings/
