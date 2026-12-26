@@ -53,6 +53,11 @@ Desktop.ini
 /artifacts/experiments_phase7/
 /artifacts/calibration_phase8/
 /artifacts/ood_policy_phase9/
+/artifacts/retrieval_phase10/
+/artifacts/extraction_phase11/
+/artifacts/api_phase13/
+/artifacts/optimization_phase14/
+/artifacts/final_eval_phase15/
 /artifacts/audit/
 /artifacts/checkpoints/
 /artifacts/onnx/

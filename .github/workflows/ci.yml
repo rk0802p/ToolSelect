@@ -28,7 +28,7 @@ jobs:
         run: uv python install 3.11
 
       - name: Install locked dependencies
-        run: uv sync --locked --extra classical
+        run: uv sync --locked --extra classical --extra api
 
       - name: Run Ruff lint check
         run: uv run ruff check .

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" width="760" height="290" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<rect width="100%" height="100%" rx="10" fill="#0d1117" stroke="#30363d"/>
+<text x="24" y="30" fill="#f0f6fc" font-size="15" font-weight="600">Phase 14 Optimization: Before vs. After OOD Feature Pruning</text>
+<text x="24" y="48" fill="#8b949e" font-size="11">FastAPI TestClient · Primary SVM (neg_entropy) · 100% decision parity (616/616 dev, max_diff=0.0)</text>
+<text x="153" y="80.0" fill="#c9d1d9" font-size="12" text-anchor="end">Cold Startup (ms)</text>
+<rect x="165" y="65.1" width="480.0" height="11.0" rx="2" fill="#6e7681"/>
+<text x="651.0" y="74.4" fill="#8b949e" font-size="10.5">1055.2</text>
+<rect x="165" y="78.4" width="274.3" height="11.0" rx="2" fill="#2f81f7"/>
+<text x="445.3" y="87.7" fill="#f0f6fc" font-size="10.5" font-weight="600">603.0</text>
+<text x="742" y="80.0" fill="#3fb950" font-size="11" font-weight="600" text-anchor="end">1.75× faster</text>
+<text x="153" y="119.2" fill="#c9d1d9" font-size="12" text-anchor="end">Model Init (ms)</text>
+<rect x="165" y="104.3" width="480.0" height="11.0" rx="2" fill="#6e7681"/>
+<text x="651.0" y="113.6" fill="#8b949e" font-size="10.5">700.6</text>
+<rect x="165" y="117.6" width="188.7" height="11.0" rx="2" fill="#2f81f7"/>
+<text x="359.7" y="126.9" fill="#f0f6fc" font-size="10.5" font-weight="600">275.4</text>
+<text x="742" y="119.2" fill="#3fb950" font-size="11" font-weight="600" text-anchor="end">2.54× faster</text>
+<text x="153" y="158.4" fill="#c9d1d9" font-size="12" text-anchor="end">RSS Delta (MiB)</text>
+<rect x="165" y="143.5" width="480.0" height="11.0" rx="2" fill="#6e7681"/>
+<text x="651.0" y="152.8" fill="#8b949e" font-size="10.5">128.5</text>
+<rect x="165" y="156.8" width="121.2" height="11.0" rx="2" fill="#2f81f7"/>
+<text x="292.2" y="166.1" fill="#f0f6fc" font-size="10.5" font-weight="600">32.5</text>
+<text x="742" y="158.4" fill="#3fb950" font-size="11" font-weight="600" text-anchor="end">-74.7% RAM</text>
+<text x="153" y="197.6" fill="#c9d1d9" font-size="12" text-anchor="end">Classify p50 (ms)</text>
+<rect x="165" y="182.7" width="480.0" height="11.0" rx="2" fill="#6e7681"/>
+<text x="651.0" y="192.0" fill="#8b949e" font-size="10.5">41.4</text>
+<rect x="165" y="196.0" width="57.1" height="11.0" rx="2" fill="#2f81f7"/>
+<text x="228.1" y="205.3" fill="#f0f6fc" font-size="10.5" font-weight="600">4.9</text>
+<text x="742" y="197.6" fill="#3fb950" font-size="11" font-weight="600" text-anchor="end">8.41× faster</text>
+<text x="153" y="236.8" fill="#c9d1d9" font-size="12" text-anchor="end">Propose p50 (ms)</text>
+<rect x="165" y="221.9" width="480.0" height="11.0" rx="2" fill="#6e7681"/>
+<text x="651.0" y="231.2" fill="#8b949e" font-size="10.5">43.1</text>
+<rect x="165" y="235.2" width="58.7" height="11.0" rx="2" fill="#2f81f7"/>
+<text x="229.7" y="244.5" fill="#f0f6fc" font-size="10.5" font-weight="600">5.3</text>
+<text x="742" y="236.8" fill="#3fb950" font-size="11" font-weight="600" text-anchor="end">8.17× faster</text>
+<rect x="165" y="268" width="10" height="10" rx="2" fill="#6e7681"/>
+<text x="180" y="277" fill="#8b949e" font-size="10.5">Before (loads MiniLM)</text>
+<rect x="310" y="268" width="10" height="10" rx="2" fill="#2f81f7"/>
+<text x="325" y="277" fill="#8b949e" font-size="10.5">After (pruned sparse)</text>
+</svg>
