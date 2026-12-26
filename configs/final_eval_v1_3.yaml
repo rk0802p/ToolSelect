@@ -1,0 +1,213 @@
+# ToolSelect Phase 15 — Frozen Final Evaluation Protocol & Manifest
+# Locked BEFORE accessing held-out `test` split or `ai_authored_challenge_v1`.
+#
+# Governance:
+#   - All primary and comparative candidates, calibrators, OOD signals, thresholds,
+#     retrieval/ranking models, extractors, and runtimes were selected strictly using
+#     train / dev / calibration / policy artifacts from Phases 4-14.
+#   - Zero retraining, dataset edits, threshold retuning, or candidate re-selection
+#     is permitted after final evaluation begins.
+#   - Raw record-level test predictions remain strictly local and Git-ignored.
+#   - The dataset and AI-authored challenge benchmark are synthetic / AI-reviewed,
+#     NOT human-verified or physically air-gapped external benchmarks.
+
+suite_name: "phase15_final_evaluation_v1_3"
+protocol_version: "1.0.0"
+
+# Explicit Phase 15 authorization for held-out evaluation ONLY (never training/tuning)
+authorized_splits:
+  - "test"
+challenge_benchmark_authorized: true
+
+# Sealed/frozen authoritative inputs (verified by SHA-256 before evaluation)
+dataset:
+  name: "dataset-v1.3-draft"
+  file: "data/v1_3_draft/dataset_v1_3_draft.jsonl"
+  expected_file_sha256: "c63d57f4127ee681d9904de2250c506609e448ab00f20e30750614b2c79afb1c"
+  expected_canonical_hash: "708fb7509088ea619b79a49ba241416de02a801a6932023c3ca003ef41d82f1a"
+  split_manifest_file: "data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json"
+  expected_split_manifest_hash: "6a7217cbea15cf2495e92bdaf250089edeea7843c644730aad9d5abd5d897ea1"
+  expected_test_count: 635
+  canonical_needs_review_in_test: 9
+
+catalog:
+  id: "toolselect-enterprise-ops"
+  version: "2.0.0"
+  file: "catalog/tools_v2.json"
+  expected_hash: "f71daf4031baf149875cd85dcacf2c3650ed1779d56666a523619a615e03ca7b"
+
+challenge_benchmark:
+  id: "toolselect-ai-authored-challenge-v1"
+  file: "data/challenge/ai_authored_v1/ai_authored_challenge_v1.jsonl"
+  manifest_file: "data/challenge/ai_authored_v1/manifest.json"
+  expected_file_sha256: "eb624d8003b5d79f668dfce8297bf00312a968f7ffdfffd6c31b0ae3f66aa73e"
+  expected_record_count: 240
+  disclosure: "Policy-informed, AI-authored and independently AI-reviewed synthetic benchmark (NOT human-authored)."
+
+embeddings:
+  config_file: "configs/embeddings_minilm_l6_v2.yaml"
+  model_id: "sentence-transformers/all-MiniLM-L6-v2"
+  revision: "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+  expected_spec_hash: "bbc20a55a1c9052c0e22ca05315630b7442b6d1a1222768eb196618709a1d662"
+  test_cache_dir: "artifacts/embeddings/minilm_l6_v2__dataset_v1_3_draft__test"
+  challenge_cache_dir: "artifacts/embeddings/minilm_l6_v2__ai_authored_challenge_v1"
+
+# Primary frozen production recommendation (locked from Phases 9, 11, 14 before test access)
+primary_candidate_id: "svm_wordchar_c1_hinge"
+primary_runtime: "native_sklearn"
+primary_prune_unused_ood_features: true
+primary_extractor: "deterministic_schema_v1"
+primary_policy_target_far: 0.10
+
+# Frozen closed-set classification candidates (zero retrospective seed picking)
+classification_candidates:
+  - id: "keyword_rules"
+    artifact_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__keyword_rules"
+    model_kind: "keyword"
+    requires_embeddings: false
+    family: "keyword"
+  - id: "nb_tfidf_word2_a0.1"
+    artifact_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__nb_tfidf_word2_a0.1"
+    model_kind: "classical_sklearn"
+    requires_embeddings: false
+    family: "sparse_classical"
+  - id: "lr_wordchar_c10_bal"
+    artifact_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__lr_wordchar_c10_bal"
+    model_kind: "classical_sklearn"
+    requires_embeddings: false
+    family: "sparse_classical"
+  - id: "svm_wordchar_c1_hinge"
+    artifact_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__svm_wordchar_c1_hinge"
+    model_kind: "classical_sklearn"
+    requires_embeddings: false
+    family: "sparse_classical"
+  - id: "dense_centroid"
+    artifact_dir: "artifacts/experiments_phase7/phase7_dense_v1_3__dense_centroid"
+    model_kind: "dense_sklearn"
+    requires_embeddings: true
+    family: "dense_classical"
+  - id: "dense_lr_c10_bal"
+    artifact_dir: "artifacts/experiments_phase7/phase7_dense_v1_3__dense_lr_c10_bal"
+    model_kind: "dense_sklearn"
+    requires_embeddings: true
+    family: "dense_classical"
+  - id: "dense_svm_c1"
+    artifact_dir: "artifacts/experiments_phase7/phase7_dense_v1_3__dense_svm_c1"
+    model_kind: "dense_sklearn"
+    requires_embeddings: true
+    family: "dense_classical"
+  - id: "pt_linear__seed202"
+    artifact_dir: "artifacts/experiments_phase7/phase7_neural_v1_3__pt_linear__seed202"
+    model_kind: "pytorch_neural"
+    requires_embeddings: true
+    family: "neural_single_run"
+  - id: "pt_mlp128_adamw_ln__seed202"
+    artifact_dir: "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128_adamw_ln__seed202"
+    model_kind: "pytorch_neural"
+    requires_embeddings: true
+    family: "neural_single_run"
+  - id: "pt_mlp128__seed202"
+    artifact_dir: "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128__seed202"
+    model_kind: "pytorch_neural"
+    requires_embeddings: true
+    family: "neural_exploratory_single_run"
+
+# Multi-seed neural stability groups (pre-registered seeds 42, 101, 202 — reported as mean ± std)
+neural_multiseed_groups:
+  - group_id: "pt_linear"
+    seeds: [42, 101, 202]
+    artifact_dirs:
+      - "artifacts/experiments_phase7/phase7_neural_v1_3__pt_linear__seed42"
+      - "artifacts/experiments_phase7/phase7_neural_v1_3__pt_linear__seed101"
+      - "artifacts/experiments_phase7/phase7_neural_v1_3__pt_linear__seed202"
+  - group_id: "pt_mlp128_adamw_ln"
+    seeds: [42, 101, 202]
+    artifact_dirs:
+      - "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128_adamw_ln__seed42"
+      - "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128_adamw_ln__seed101"
+      - "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128_adamw_ln__seed202"
+  - group_id: "pt_mlp128"
+    seeds: [42, 101, 202]
+    artifact_dirs:
+      - "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128__seed42"
+      - "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128__seed101"
+      - "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128__seed202"
+
+# Frozen Phase 8 calibrators & Phase 9 OOD/abstention policies
+policy_candidates:
+  - id: "svm_wordchar_c1_hinge"
+    base_model_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__svm_wordchar_c1_hinge"
+    calibrator_artifact: "artifacts/calibration_phase8/svm_wordchar_c1_hinge/calibrator.json"
+    policy_dir: "artifacts/ood_policy_phase9/svm_wordchar_c1_hinge"
+    model_kind: "classical_sklearn"
+    requires_embeddings: false
+    baseline_config_name: "svm_wordchar_c1_hinge"
+  - id: "lr_wordchar_c10_bal"
+    base_model_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__lr_wordchar_c10_bal"
+    calibrator_artifact: "artifacts/calibration_phase8/lr_wordchar_c10_bal/calibrator.json"
+    policy_dir: "artifacts/ood_policy_phase9/lr_wordchar_c10_bal"
+    model_kind: "classical_sklearn"
+    requires_embeddings: false
+    baseline_config_name: "lr_wordchar_c10_bal"
+  - id: "dense_lr_c10_bal"
+    base_model_dir: "artifacts/experiments_phase7/phase7_dense_v1_3__dense_lr_c10_bal"
+    calibrator_artifact: "artifacts/calibration_phase8/dense_lr_c10_bal/calibrator.json"
+    policy_dir: "artifacts/ood_policy_phase9/dense_lr_c10_bal"
+    model_kind: "dense_sklearn"
+    requires_embeddings: true
+    baseline_config_name: "dense_lr_c10_bal"
+  - id: "pt_mlp128_adamw_ln__seed202"
+    base_model_dir: "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128_adamw_ln__seed202"
+    calibrator_artifact: "artifacts/calibration_phase8/pt_mlp128_adamw_ln__seed202/calibrator.json"
+    policy_dir: "artifacts/ood_policy_phase9/pt_mlp128_adamw_ln__seed202"
+    model_kind: "pytorch_neural"
+    requires_embeddings: true
+    baseline_config_name: "pt_mlp128_adamw_ln"
+
+# Frozen Phase 10 retrieval & ranking
+retrieval:
+  index_dir: "artifacts/retrieval_phase10/index_v2_full"
+  methods:
+    - "keyword"
+    - "tfidf_wordchar"
+    - "bm25"
+    - "minilm_dense"
+    - "hybrid_linear"
+    - "rrf_lexical_semantic"
+  rankers:
+    - id: "rank_lr_desc_only"
+      dir: "artifacts/retrieval_phase10/rankers/rank_lr_desc_only"
+    - id: "rank_hgb_desc_only"
+      dir: "artifacts/retrieval_phase10/rankers/rank_hgb_desc_only"
+    - id: "rank_ridge_hybrid_clf"
+      dir: "artifacts/retrieval_phase10/rankers/rank_ridge_hybrid_clf"
+    - id: "rank_lr_hybrid_clf"
+      dir: "artifacts/retrieval_phase10/rankers/rank_lr_hybrid_clf"
+  top_ks: [1, 3, 5, 10]
+  candidate_k: 10
+
+# Frozen Phase 11 argument extraction
+extraction:
+  deterministic_id: "deterministic_schema_v1"
+  weak_bio_model_dir: "artifacts/extraction_phase11/slot_tagger"
+
+# Frozen Phase 14 approved ONNX FP32 artifacts (parity ablation only)
+optimization:
+  dense_lr_onnx_fp32_dir: "artifacts/optimization_phase14/dense_lr_onnx_fp32"
+  pt_mlp128_onnx_fp32_dir: "artifacts/optimization_phase14/pt_mlp128_onnx_fp32"
+
+# Statistical analysis settings
+statistics:
+  n_bootstrap: 500
+  bootstrap_seed: 42
+  confidence_level: 0.95
+  n_calibration_bins: 10
+  group_by_template_family: true
+
+# Sensitivity analysis predeclared before test access (reported separately from primary frozen test)
+sensitivity_analysis:
+  exclude_canonical_needs_review_in_test: true
+  note: "Test contains 9 canonical needs_review records. Primary evaluation keeps ALL 635 records; sensitivity check reports metrics on n=626 separately."
+
+# Output directory (gitignored)
+output_dir: "artifacts/final_eval_phase15"
