@@ -4,10 +4,10 @@ A CPU-first, trainable natural-language tool-selection and routing engine for AI
 
 ToolSelect treats tool routing as a **supervised, measurable ML and systems engineering problem**—combining classical and neural baselines, frozen transformer embeddings, semantic retrieval for dynamic catalogs, independent confidence calibration, OOD/ambiguity abstention, argument validation, and policy-gated sandbox execution.
 
-> **Current Status (Phase 7 Complete on Frozen Provisional `dataset-v1.3-draft` — Human Review Pending):**  
-> Current defaults target **`catalog/tools_v2.json`** (`2.0.0`, schema `1.1.0`), **`dataset-v1.3-draft`** (**frozen provisional experimental dataset for Phases 7–10**; `6,215` records, `35` cross-audited non-test corrections over `v1.2`, `84` quarantine candidates retained unmodified, strict zero-leakage 5-way split, `0` semantic changes to sealed `test`), **`configs/baselines_v1_3.yaml`** (`artifacts/experiments_v1_3/`, `17` classical baselines), compatible `v1.3` frozen **`sentence-transformers/all-MiniLM-L6-v2`** (`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, Apache-2.0) embedding caches (`train` `[3,705, 384]`, `dev` `[616, 384]`, `float32`, CPU-only `onnxruntime` `CPUExecutionProvider`; `calibration`/`policy`/`test` sealed), and **Phase 7 dense-feature classical classifiers + CPU-only PyTorch neural networks** (`13` dense runs + `6` neural architectures × `3` seeds = `18` neural runs, `108` trained networks in `artifacts/experiments_phase7/`, optional `neural` extra with `torch==2.16.0+cpu`). Across all `48` evaluated models, sparse TF-IDF **`svm_wordchar_c1_hinge`** (`0.9016` dev Macro F1, `0.8589` OOF F1) still outperforms the best single neural run (`pt_mlp128__seed202`: `0.8814` dev F1; `pt_mlp128` 3-seed mean `0.8562 ± 0.0333`) and the best dense linear model (`dense_lr_c10_bal`: `0.8322` dev F1). A separate policy-informed AI-authored synthetic challenge set (`240` records, `human_authored_count = 0`) is tracked by manifest at `data/challenge/ai_authored_v1/manifest.json` and isolated from training and model selection. All historical artifacts (`catalog/tools_v1.json`, `pilot-v0.1`, `dataset-v1.0-draft`, `dataset-v1.1-draft`, `dataset-v1.2-draft`, Phase 4/5.2/5.3 baselines, and `v1.1`/`v1.2` embedding caches) remain preserved unchanged. **`dataset-v1.3-draft` remains a synthetic/AI-assisted draft: `0` human-authored records, `0` human-verified individual records, `148` `needs_review` (`139` non-test + `9` sealed `test`), `6,067` `unreviewed`, and independent human challenge-set contributions (`data/challenge/manifest_v2.json`, `0` records) remain pending.** Phase 8+ (confidence calibration, OOD/abstention, retrieval, sandbox DB, API server, ONNX model export/quantization, UI) are **not yet implemented**.
+> **Current Status (Phase 8 Complete on Frozen `dataset-v1.3-draft` — Autonomous Dataset Verification Closed):**  
+> Current defaults target **`catalog/tools_v2.json`** (`2.0.0`, schema `1.1.0`), **`dataset-v1.3-draft`** (**frozen provisional experimental dataset for Phases 7–10**; `6,215` records, `35` cross-audited non-test corrections over `v1.2`, strict zero-leakage 5-way split, `0` semantic changes to sealed `test`), **`configs/baselines_v1_3.yaml`** (`artifacts/experiments_v1_3/`, `17` classical baselines), compatible `v1.3` frozen **`sentence-transformers/all-MiniLM-L6-v2`** (`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, Apache-2.0) embedding caches (`train` `[3,705, 384]`, `dev` `[616, 384]`, and explicitly authorized Phase 8 `calibration` `[619, 384]`, `float32`, CPU-only `onnxruntime` `CPUExecutionProvider`; **`policy`/`test`/AI challenge set remain sealed**), **Phase 7 dense-feature classical classifiers + CPU-only PyTorch neural networks** (`13` dense runs + `6` neural architectures × `3` seeds = `18` neural runs, `108` trained networks in `artifacts/experiments_phase7/`), and **Phase 8 confidence calibration & reliability evaluation** (`configs/calibration_v1_3.yaml`, `artifacts/calibration_phase8/`, 5-fold group-aware cross-fitting on `454` supported calibration rows, checksum-verified artifacts, SVG reliability diagrams, CLI `calibrate-fit` / `calibrate-compare` / `calibrate-inspect` / `calibrate-predict` / `calibrate-benchmark`). Across calibrated candidates, **`svm_wordchar_c1_hinge` + `temperature_scaling` (`T=0.1089`)** achieves out-of-fold NLL **`2.2727` → `0.3698`**, Brier **`0.8129` → `0.1739`**, ECE **`0.7678` → `0.0225`** (`Acc=0.8855`, `Macro F1=0.8935`, `~0.05 ms` overhead, zero encoder latency). **Autonomous dataset verification is closed**: individual semantic review completed for all **`6,215/6,215`** records (`5,580` non-test across 20 subagent batches + `635` isolated sealed-test, aggregate only), independent blind AI cross-auditing completed (`490` dual-session records, `92.04%` coarse agreement), Wave 1 targeted schema re-verification completed directly against `catalog/tools_v2.json` (`245/245` records), and blind final adjudication completed (`4/4` items → `3` `retain`, `1` irreducible uncertainty `v1_000740`, `0` new correction candidates). **AI-authored robustness benchmark completed and finalized (`240/240` records validated).** Remaining data-quality limitations (`129` quarantined synthetic slot/currency/temporal anomalies + `1` irreducible uncertainty + `9` isolated sealed-test revision items) are documented for a future optional `dataset-v1.4` sensitivity ablation. **Human verification was not performed and is an optional future enhancement, not a pending project requirement.** **Important:** calibrated probabilities represent closed-set $P(Y=k \mid x, \text{supported})$ only — non-supported calibration rows still receive mean max probabilities of `0.62–0.74`. They are **not** OOD detection or routing authorization. Phase 9+ (OOD/abstention, retrieval, sandbox DB, API server, ONNX model export/quantization, UI) are **not yet implemented**.
 
-See [docs/phase7_dense_and_neural_report.md](docs/phase7_dense_and_neural_report.md), [docs/dataset_card_v1_3.md](docs/dataset_card_v1_3.md), [docs/phase5_4_audit_report.md](docs/phase5_4_audit_report.md), [docs/dataset_card_v1_2.md](docs/dataset_card_v1_2.md), [docs/baseline_report_v1_2.md](docs/baseline_report_v1_2.md), [docs/phase6_embeddings_report.md](docs/phase6_embeddings_report.md), [docs/baseline_report_phase5_2_v1_1.md](docs/baseline_report_phase5_2_v1_1.md), [docs/phase5_1_audit_report.md](docs/phase5_1_audit_report.md), [docs/dataset_card_v1_1.md](docs/dataset_card_v1_1.md), [docs/dataset_card_v1.md](docs/dataset_card_v1.md), [docs/review_workflow.md](docs/review_workflow.md), [docs/challenge_set_protocol.md](docs/challenge_set_protocol.md), and [docs/baseline_report_phase4.md](docs/baseline_report_phase4.md).
+See [docs/autonomous_verification_v1_3_report.md](docs/autonomous_verification_v1_3_report.md), [docs/phase8_calibration_report.md](docs/phase8_calibration_report.md), [docs/phase7_dense_and_neural_report.md](docs/phase7_dense_and_neural_report.md), [docs/dataset_card_v1_3.md](docs/dataset_card_v1_3.md), [docs/phase5_4_audit_report.md](docs/phase5_4_audit_report.md), [docs/dataset_card_v1_2.md](docs/dataset_card_v1_2.md), [docs/baseline_report_v1_2.md](docs/baseline_report_v1_2.md), [docs/phase6_embeddings_report.md](docs/phase6_embeddings_report.md), [docs/baseline_report_phase5_2_v1_1.md](docs/baseline_report_phase5_2_v1_1.md), [docs/phase5_1_audit_report.md](docs/phase5_1_audit_report.md), [docs/dataset_card_v1_1.md](docs/dataset_card_v1_1.md), [docs/dataset_card_v1.md](docs/dataset_card_v1.md), [docs/review_workflow.md](docs/review_workflow.md), [docs/challenge_set_protocol.md](docs/challenge_set_protocol.md), and [docs/baseline_report_phase4.md](docs/baseline_report_phase4.md).
 
 ## Problem Statement
 
@@ -42,18 +42,24 @@ ToolSelect/
 │   ├── tools_v1.json         # Historical 30-tool catalog (Phase 2–4 compatibility)
 │   └── tools_v2.json         # Current authoritative 30-tool catalog (v2.0.0)
 ├── configs/
-│   ├── project.yaml          # Portable base configuration (defaults to v1.2 + tools_v2)
+│   ├── project.yaml          # Portable base configuration (defaults to v1.3 + tools_v2)
 │   ├── dataset_v1.yaml       # Expanded dataset build configuration
 │   ├── remediation_v1_2.yaml # Phase 5.3 policy remediation config (v1.1 -> v1.2-draft)
+│   ├── remediation_v1_3.yaml # Phase 5.4 cross-audited remediation config (v1.2 -> v1.3-draft)
 │   ├── embeddings_minilm_l6_v2.yaml # Pinned Phase 6 frozen MiniLM encoder config
 │   ├── baselines_v1.yaml     # Preserved Phase 4 pilot classical baseline suite config
 │   ├── baselines_v1_1.yaml   # Preserved Phase 5.2 classical baseline suite config (v1.1)
-│   └── baselines_v1_2.yaml   # Current Phase 5.3 classical baseline suite config (v1.2)
+│   ├── baselines_v1_2.yaml   # Preserved Phase 5.3 classical baseline suite config (v1.2)
+│   ├── baselines_v1_3.yaml   # Current Phase 5.4 classical baseline suite config (v1.3)
+│   ├── dense_baselines_v1_3.yaml # Phase 7 dense-feature classical classifier configs
+│   ├── neural_v1_3.yaml      # Phase 7 CPU-only PyTorch neural classifier configs
+│   └── calibration_v1_3.yaml # Phase 8 confidence calibration & cross-fitting config
 ├── data/
 │   ├── pilot/                # Preserved Phase 3 synthetic pilot (pilot-v0.1, 900 rows)
 │   ├── v1_draft/             # Preserved superseded Phase 5 draft (dataset-v1.0-draft)
 │   ├── v1_1_draft/           # Preserved Phase 5.1/5.2 draft (dataset-v1.1-draft, 80 needs_review)
-│   ├── v1_2_draft/           # Current dataset-v1.2-draft (6,215 rows, 145 needs_review, sidecar & logs)
+│   ├── v1_2_draft/           # Preserved Phase 5.3 draft (dataset-v1.2-draft, 145 needs_review)
+│   ├── v1_3_draft/           # Current frozen dataset-v1.3-draft (6,215 rows, 148 needs_review)
 │   └── challenge/            # Neutral contributor brief & challenge manifests (raw JSONL ignored)
 ├── docs/
 │   ├── architecture.md       # High-level architecture & module boundaries
@@ -62,33 +68,44 @@ ToolSelect/
 │   ├── dataset_card.md       # Historical pilot dataset card
 │   ├── dataset_card_v1.md    # Historical v1.0 draft dataset card
 │   ├── dataset_card_v1_1.md  # Historical v1.1 draft dataset card (80 needs_review)
-│   ├── dataset_card_v1_2.md  # Current v1.2 draft dataset card (145 needs_review) & caveats
+│   ├── dataset_card_v1_2.md  # Historical v1.2 draft dataset card (145 needs_review)
+│   ├── dataset_card_v1_3.md  # Current frozen v1.3 draft dataset card & limitations
 │   ├── phase5_1_audit_report.md # Phase 5.1 remediation audit report
+│   ├── phase5_4_audit_report.md # Phase 5.4 promotion & freeze report
+│   ├── autonomous_verification_v1_3_report.md # Closed autonomous verification report (6,215/6,215)
 │   ├── phase6_embeddings_report.md # Phase 6 frozen MiniLM report & CPU benchmarks
-│   ├── review_workflow.md    # Human review & two-step CSV adjudication workflow
-│   ├── challenge_set_protocol.md # Independent human-authored challenge protocol
+│   ├── phase7_dense_and_neural_report.md # Phase 7 dense & PyTorch neural report
+│   ├── phase8_calibration_report.md # Phase 8 confidence calibration & reliability report
+│   ├── review_workflow.md    # Review & two-step CSV adjudication workflow
+│   ├── challenge_set_protocol.md # Independent challenge-set protocol
 │   ├── baseline_report_phase4.md # Historical Phase 4 pilot CV comparison & benchmarks
 │   ├── baseline_report_phase5_2_v1_1.md # Historical Phase 5.2 v1.1 baseline report
-│   └── baseline_report_v1_2.md # Current provisional Phase 5.3 v1.2 baseline report
+│   └── baseline_report_v1_2.md # Historical Phase 5.3 v1.2 baseline report
 ├── src/
 │   └── toolselect/
 │       ├── __init__.py       # Package metadata (__version__)
 │       ├── __main__.py       # `python -m toolselect` entrypoint
 │       ├── baselines.py      # Model 0 keyword router + TF-IDF NB/LR/LinearSVC pipelines
+│       ├── calibration.py    # Phase 8 temperature/Platt/log-prob calibrators & reliability metrics
 │       ├── catalog.py        # Catalog validator, hashing, recursive schema checks & MCP export
 │       ├── challenge.py      # Independent challenge brief & validation helpers
-│       ├── cli.py            # CLI (catalog, dataset, split, review, challenge, baselines, embeddings)
+│       ├── cli.py            # CLI (catalog, dataset, split, review, baselines, embeddings, Phase 7-8)
 │       ├── config.py         # Pydantic v2 YAML config loader & validator
 │       ├── dataset.py        # Dataset schema, validator, strict missing partition & feature guard
 │       ├── dataset_builder.py # Deterministic expanded draft dataset generator
 │       ├── dedup.py          # Normalization, exact/near-dup & catalog-overlap audit
+│       ├── dense.py          # Phase 7 dense-feature classical classifiers (LR/LinearSVC/Centroid/KNN)
 │       ├── embeddings.py     # CPU-only ONNX Runtime frozen MiniLM encoder & benchmarks
 │       ├── evaluation.py     # Score semantics, metrics, slices, confusions & fold stats
 │       ├── experiments.py    # Group-CV runner, held-out dev eval, persistence & benchmarking
 │       ├── feature_cache.py  # Atomic SHA-256-verified float32 embedding cache & split guards
 │       ├── logging_utils.py  # Scoped package logger helper
+│       ├── neural.py         # Phase 7 CPU-only PyTorch linear/MLP models & training loop
+│       ├── phase7_experiments.py # Phase 7 experiment runner, comparison & prediction
+│       ├── phase8_experiments.py # Phase 8 calibration cross-fitting runner & SVG reliability diagrams
 │       ├── remediate_v1_1.py # Deterministic Phase 5.1 remediation pipeline (v1.0 -> v1.1)
 │       ├── remediate_v1_2.py # Deterministic Phase 5.3 remediation pipeline (v1.1 -> v1.2)
+│       ├── remediate_v1_3.py # Deterministic Phase 5.4 remediation pipeline (v1.2 -> v1.3)
 │       ├── review.py         # Hardened review pack, CSV conversion & idempotent ledger
 │       └── splits.py         # Deterministic stratified group & 5-way leakage-checked splits
 ├── tests/
@@ -101,7 +118,10 @@ ToolSelect/
 │   ├── test_phase5_1.py      # Phase 5.1 remediation & catalog v2 regression tests
 │   ├── test_phase5_2.py      # Phase 5.2 defaults, strict split, review & CSV regression tests
 │   ├── test_phase5_3.py      # Phase 5.3 v1.2 remediation, sealed test & policy tests
+│   ├── test_phase5_4.py      # Phase 5.4 v1.3 promotion, freeze & compatibility tests
 │   ├── test_embeddings.py    # Phase 6 unit & opt-in real-model MiniLM integration tests
+│   ├── test_phase7.py          # Phase 7 dense/neural training & artifact tests
+│   ├── test_phase8_calibration.py # Phase 8 calibration math, guards & artifact tests
 │   └── test_cli.py           # CLI & module entrypoint tests
 └── .github/
     └── workflows/
@@ -146,40 +166,48 @@ uv run python -m toolselect validate-catalog
 uv run python -m toolselect list-tools --risk high
 uv run python -m toolselect show-tool finance.search_invoices --mcp
 
-# Validate, inspect, audit, and strictly verify the current v1.2 dataset + tools_v2.json
-uv run python -m toolselect validate-dataset --expected-version dataset-v1.2-draft --require-all-tools
-uv run python -m toolselect dataset-stats --splits data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json --readiness
+# Validate, inspect, audit, and strictly verify the frozen v1.3 dataset + tools_v2.json
+uv run python -m toolselect validate-dataset --expected-version dataset-v1.3-draft --require-all-tools
+uv run python -m toolselect dataset-stats --splits data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json --readiness
 uv run python -m toolselect audit-dataset
+uv run python -m toolselect audit-contamination --splits data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json
 uv run python -m toolselect split-five-way --verify-only
 
 # Historical artifacts remain explicitly accessible (cross-version mixing is rejected)
+uv run python -m toolselect validate-dataset --dataset data/v1_2_draft/dataset_v1_2_draft.jsonl --catalog catalog/tools_v2.json --expected-version dataset-v1.2-draft --require-all-tools
+uv run python -m toolselect split-five-way --verify-only --dataset data/v1_2_draft/dataset_v1_2_draft.jsonl --catalog catalog/tools_v2.json --output data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json
 uv run python -m toolselect validate-dataset --dataset data/v1_1_draft/dataset_v1_1_draft.jsonl --catalog catalog/tools_v2.json --expected-version dataset-v1.1-draft --require-all-tools
-uv run python -m toolselect split-five-way --verify-only --dataset data/v1_1_draft/dataset_v1_1_draft.jsonl --catalog catalog/tools_v2.json --output data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json
 uv run python -m toolselect validate-dataset --dataset data/pilot/pilot_v0_1.jsonl --catalog catalog/tools_v1.json --require-all-tools
-uv run python -m toolselect split-dataset --dataset data/pilot/pilot_v0_1.jsonl --catalog catalog/tools_v1.json --output data/pilot/splits/pilot_v0_1_seed42.json --verify-only --require-full-coverage
 
-# Train, compare, inspect, predict, and benchmark provisional v1.2 classical baselines (cal/policy/test sealed)
-uv run python -m toolselect train-baselines --config configs/baselines_v1_2.yaml
-uv run python -m toolselect compare-experiments --experiments-dir artifacts/experiments_v1_2
-uv run python -m toolselect evaluate-baselines --experiment artifacts/experiments_v1_2/phase5_3_v1_2_draft__lr_wordchar_c10_bal
+# Train, compare, inspect, predict, and benchmark frozen v1.3 classical baselines (cal/policy/test sealed)
+uv run python -m toolselect train-baselines --config configs/baselines_v1_3.yaml
+uv run python -m toolselect compare-experiments --experiments-dir artifacts/experiments_v1_3
+uv run python -m toolselect evaluate-baselines --experiment artifacts/experiments_v1_3/phase5_4_v1_3_draft__svm_wordchar_c1_hinge
 uv run python -m toolselect predict-tool "Find all overdue invoices for Acme" --keyword
-uv run python -m toolselect predict-tool "Find all overdue invoices for Acme" --artifact artifacts/experiments_v1_2/phase5_3_v1_2_draft__lr_wordchar_c10_bal/model.joblib
-uv run python -m toolselect benchmark-baselines --artifact artifacts/experiments_v1_2/phase5_3_v1_2_draft__lr_wordchar_c10_bal/model.joblib
+uv run python -m toolselect predict-tool "Find all overdue invoices for Acme" --artifact artifacts/experiments_v1_3/phase5_4_v1_3_draft__svm_wordchar_c1_hinge/model.joblib
+uv run python -m toolselect benchmark-baselines --artifact artifacts/experiments_v1_3/phase5_4_v1_3_draft__svm_wordchar_c1_hinge/model.joblib
 
-# Phase 6 frozen MiniLM embeddings (v1.3 train & dev only; cal/policy/test sealed)
+# Phase 6 frozen MiniLM embeddings (v1.3 train & dev by default; calibration authorized for Phase 8; policy/test sealed)
 uv run python -m toolselect encoder-info --resolve-artifacts
+uv run python -m toolselect extract-embeddings --local-files-only
+uv run python -m toolselect validate-embeddings --cache-dir artifacts/embeddings/minilm_l6_v2__dataset_v1_3_draft__train --config configs/embeddings_minilm_l6_v2.yaml --dataset data/v1_3_draft/dataset_v1_3_draft.jsonl --splits data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json --split-name train --catalog catalog/tools_v2.json
+uv run python -m toolselect inspect-embeddings --cache-dir artifacts/embeddings/minilm_l6_v2__dataset_v1_3_draft__dev
+uv run python -m toolselect benchmark-encoder --local-files-only --sample-size 128 --batch-sizes 4,8,16 --illustrative-similarity
 
 # Phase 7 dense-feature classical classifiers & CPU-only PyTorch MLPs (v1.3 train & dev only; cal/policy/test sealed)
 uv run python -m toolselect train-dense --config configs/dense_baselines_v1_3.yaml
 uv run python -m toolselect train-neural --config configs/neural_v1_3.yaml
 uv run python -m toolselect compare-phase7
-uv run python -m toolselect inspect-phase7-model --model-dir artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128__seed202
-uv run python -m toolselect predict-phase7 --model-dir artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128__seed202 --text "Find all overdue invoices for Acme" --local-files-only
-uv run python -m toolselect benchmark-phase7 --model-dir artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128__seed202 --local-files-only
-uv run python -m toolselect extract-embeddings --local-files-only
-uv run python -m toolselect validate-embeddings --cache-dir artifacts/embeddings/minilm_l6_v2__dataset_v1_2_draft__train --config configs/embeddings_minilm_l6_v2.yaml --dataset data/v1_2_draft/dataset_v1_2_draft.jsonl --splits data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json --split-name train --catalog catalog/tools_v2.json
-uv run python -m toolselect inspect-embeddings --cache-dir artifacts/embeddings/minilm_l6_v2__dataset_v1_2_draft__dev
-uv run python -m toolselect benchmark-encoder --local-files-only --sample-size 128 --batch-sizes 4,8,16 --illustrative-similarity
+uv run python -m toolselect inspect-phase7-model --model-dir artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128_adamw_ln__seed202
+uv run python -m toolselect predict-phase7 --model-dir artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128_adamw_ln__seed202 --text "Find all overdue invoices for Acme" --local-files-only
+uv run python -m toolselect benchmark-phase7 --model-dir artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128_adamw_ln__seed202 --local-files-only
+
+# Phase 8 confidence calibration & reliability evaluation (requires explicit --allow-calibration; policy/test sealed)
+uv run python -m toolselect calibrate-fit --config configs/calibration_v1_3.yaml --allow-calibration --authorization-reason "Phase 8 calibration"
+uv run python -m toolselect calibrate-compare
+uv run python -m toolselect calibrate-inspect --artifact artifacts/calibration_phase8/svm_wordchar_c1_hinge/calibrator.json
+uv run python -m toolselect calibrate-predict --artifact artifacts/calibration_phase8/svm_wordchar_c1_hinge/calibrator.json --text "Find all overdue invoices for Acme" --top-k 3
+uv run python -m toolselect calibrate-benchmark --artifact artifacts/calibration_phase8/svm_wordchar_c1_hinge/calibrator.json
 ```
 
 *(On Linux/macOS, the exact same `uv` commands apply.)*
@@ -210,10 +238,11 @@ uv run pytest -m embeddings_model -v
 | 5.1 | Leakage/exposure remediation, catalog v2 (`tools_v2.json`), semantic fixes & argument validation | Preserved (`dataset-v1.1-draft`, `80` `needs_review`) |
 | 5.2 | Quality gate: defaults/CI sync, strict split checks, review hardening + CSV pack, refreshed v1.1 baselines | Preserved (`artifacts/experiments_v1_1/`) |
 | 5.3 | Ratified annotation-policy remediation (`185` non-test fixes, sidecar metadata), refreshed v1.2 baselines | Preserved (`dataset-v1.2-draft`, `145` `needs_review`) |
-| 5.4 | Autonomous multi-agent audit, `35` cross-audited corrections, frozen provisional dataset for Phases 7–10 | Complete (`dataset-v1.3-draft`, `148` `needs_review`; human review & challenge PENDING) |
-| 6 | Frozen MiniLM embeddings, cached float32 features, encoder reproducibility | Complete (local ONNX CPU caches for `v1.3` + preserved `v1.1`/`v1.2` `train`/`dev`; `cal`/`policy`/`test` sealed) |
+| 5.4 | Autonomous multi-agent audit, `35` cross-audited corrections, frozen provisional dataset for Phases 7–10 | Complete (`dataset-v1.3-draft`; autonomous verification closed `6,215/6,215` + `240/240` AI challenge benchmark; human verification optional future enhancement) |
+| 6 | Frozen MiniLM embeddings, cached float32 features, encoder reproducibility | Complete (local ONNX CPU caches for `v1.3` `train`/`dev` + Phase 8 `calibration`; `policy`/`test` sealed) |
 | 7 | Dense-feature classical classifiers & CPU-only PyTorch MLPs (`48` models compared, `108` trained networks) | Complete (local artifacts; `svm_wordchar_c1_hinge` leads at `0.9016` dev F1) |
-| 8–9 | Independent confidence calibration, OOD/ambiguity abstention & routing policy | Next (Phase 8 calibration) |
+| 8 | Independent confidence calibration & reliability evaluation (5-fold group cross-fitting, SVG reliability diagrams) | Complete (`svm_wordchar_c1_hinge` + `temperature_scaling`: OOF NLL `2.2727` → `0.3698`, ECE `0.7678` → `0.0225`) |
+| 9 | OOD detection, ambiguity & abstention policy, selective prediction | Next |
 | 10–12 | Dynamic retrieval/ranker, argument extraction, SQLite sandbox | Planned |
 | 13–15 | FastAPI service, ONNX CPU optimization, frozen evaluation & ablations | Planned |
 | 16–19 | React/TS workbench, monitoring, optional MCP, public dry-run demo | Planned |

@@ -4,6 +4,7 @@
 - **Source version:** `dataset-v1.2-draft` (hash `2ebb8a48b88ffd6cef0692abd5abaa706c4b8629ef65e9b702f6410a9a339a0d`, preserved unchanged)
 - **Promoted version:** `dataset-v1.3-draft` (canonical hash `708fb7509088ea619b79a49ba241416de02a801a6932023c3ca003ef41d82f1a`)
 - **Freeze status:** Frozen provisional experimental dataset for Phases 7–10
+- **Superseded coverage update (2026-12-27 — Closed):** Autonomous dataset verification is closed: all `6,215/6,215` records received individual semantic review (`5,580` non-test + `635` isolated sealed-test, aggregate only), `490` blind dual-session AI cross-audits, `245` Wave 1 targeted schema re-verifications against `catalog/tools_v2.json`, `4` blind final adjudications (`0` new correction candidates, `1` irreducible uncertainty `v1_000740`), and `240/240` AI-authored challenge validations. Evidence is preserved in gitignored `artifacts/audit/autonomous_verification_v1_3/` and summarized in [docs/autonomous_verification_v1_3_report.md](autonomous_verification_v1_3_report.md). Human verification was not performed and is an optional future enhancement.
 
 ## 1. Approved Corrections (`35` total)
 

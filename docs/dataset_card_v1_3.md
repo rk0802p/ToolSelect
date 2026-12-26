@@ -3,7 +3,7 @@
 - **Version:** `dataset-v1.3-draft`
 - **Schema version:** `1.1.0`
 - **Catalog:** `catalog/tools_v2.json` (`toolselect-enterprise-ops`, version `2.0.0`, SHA-256 `f71daf4031baf149875cd85dcacf2c3650ed1779d56666a523619a615e03ca7b`)
-- **Status:** **Frozen provisional experimental dataset for Phases 7–10** (`frozen_provisional_experimental_phases_7_to_10`). Human review pending.
+- **Status:** **Frozen provisional experimental dataset for Phases 7–10** (`frozen_provisional_experimental_phases_7_to_10`). **Autonomous dataset verification closed** (`6,215/6,215` individually semantically reviewed, independent AI cross-auditing completed, AI challenge benchmark finalized). Human verification was not performed and is an optional future enhancement, not a pending requirement.
 - **Parent version:** `dataset-v1.2-draft` (preserved unmodified under `data/v1_2_draft/`)
 - **Canonical dataset hash:** `708fb7509088ea619b79a49ba241416de02a801a6932023c3ca003ef41d82f1a`
 - **Split manifest hash:** `6a7217cbea15cf2495e92bdaf250089edeea7843c644730aad9d5abd5d897ea1`
@@ -22,17 +22,20 @@
 
 ## 2. Review Coverage Disclosure
 
-Do **not** claim all 5,580 non-test records received independent individual semantic review. Actual coverage is:
+**Historical Phase 5.4 coverage** (superseded by the completed autonomous verification documented in [docs/autonomous_verification_v1_3_report.md](autonomous_verification_v1_3_report.md)) covered `1,211` record-level single-session rubric reviews, `4,369` family-level reviews, and `92` separate-session cross-audits.
 
-| Method / Depth | Non-Test Records | Notes |
+**Closed autonomous verification coverage (2026-12-27):**
+
+| Method / Depth | Records | Notes |
 | --- | ---: | --- |
-| Deterministic programmatic validation | `5,580` | Schema, catalog, enum, duplicate, date/currency, and split checks |
-| Family-level review + record deterministic checks | `4,369` | Not individually read line-by-line by an LLM |
-| Record-level single-session rubric review + deterministic checks | `1,211` | Flagged, pilot, high/medium severity, and expected-argument slices |
-| Separate-session AI cross-audit (`multi_agent_review`) | `92` | `35` applied corrections + `2` reverted false positives + `55` prior quarantine candidates |
-| Sealed `test` split (excluded from audit) | `635` | Including `9` quarantined `needs_review` items reserved for controlled evaluation-stage audit |
+| Individual semantic review (non-test, 20 separate subagent batches) | `5,580 / 5,580` | `automated_review_complete=5,068`, `independently_cross_audited=350`, `automated_correction_complete=32`, `quarantined=129`, `unresolved_annotation=1`, `not_reviewed=0` |
+| Wave 1 targeted schema re-verification (`catalog/tools_v2.json`) | `245 / 245` | `244` `valid_missing_args` (`missing_args_match=true`), `1` `retain` (`v1_000043`), `0` `quarantine`/`correct`/`uncertain` |
+| Independent blind final adjudication (`catalog/tools_v2.json`) | `4 / 4` | `3` `retain` (`v1_002124`, `v1p_ex_000753`, `v1p_ex_000770`), `1` irreducible uncertainty (`v1_000740`), `0` correction candidates |
+| Independent blind dual-session AI cross-audit (non-test) | `490` | `312` priority union + `178` stratified retained (`30/30` tools); `79.39%` exact / `92.04%` coarse agreement |
+| Isolated sealed `test` audit (aggregate only) | `635 / 635` | `pass=601`, `pass_with_minor_note=25`, `needs_revision=9` (exact match to 9 flagged `needs_review` items; zero IDs/texts exposed) |
+| AI-authored robustness benchmark (`ai_authored_v1`) | `240 / 240` | `235` retain, `4` warning-accepted, `1` minor phrasing finalized (`aich_0114` `'tier_3'` enum retained). Optional human-authored benchmark remains future work |
 
-AI/rubric agreement statistics are **not** human inter-annotator agreement (IAA) and must never be reported as such.
+Canonical `review_status` fields on frozen `dataset-v1.3-draft` remain untouched (`needs_review = 148`, `unreviewed = 6,067`) so automated reviews are never conflated with human approval. AI/subagent agreement statistics are **not** human inter-annotator agreement (IAA) and must never be reported as such.
 
 ## 3. Splits and Label Distribution
 
@@ -58,12 +61,12 @@ Total records: **`6,215`** (`train = 3,705`, `dev = 616`, `calibration = 619`, `
 
 ## 5. Known Limitations
 
-- Zero human-authored or human-verified records exist in the main dataset.
+- Zero human-authored or human-verified records exist in the main dataset (human verification is an optional future enhancement, not a pending requirement).
 - No universal reference clock is declared in the repository; future/past-looking relative dates (such as date-bearing `2027` search requests) are retained rather than invalidated retrospectively.
-- `84` non-test `quarantine_candidate` records (including future-relative non-task `search_*` wording, inverted `between` date ranges, and synthetic slot contradictions) remain retained unmodified pending future human review.
+- `129` non-test records are classified as `quarantined` in the closed autonomous audit sidecar (including `84` prior Phase 5.4 `quarantine_candidate` records: future-relative non-task `search_*` wording, inverted `between` date ranges, and synthetic slot/currency contradictions), plus `1` irreducible uncertainty (`v1_000740`). All remain retained unmodified inside frozen `dataset-v1.3-draft` to preserve Phase 7–8 comparability.
 - `mi:8` (`17` train `multi_intent` rows) and `9` pilot `multi_intent` email rows omit inline email `body` (documented in `data/v1_3_draft/sidecar_metadata.jsonl`).
 - Wrapper prevalence, raw snake_case enum tokens, and synthetic phrasing patterns remain present in the dataset.
-- `9` quarantined sealed `test` `needs_review` items remain uninspected.
+- `9` quarantined sealed `test` `needs_review` items remain unmodified. The isolated sealed `test` audit relied on the initial generated catalog summary rather than reading `catalog/tools_v2.json` directly, so its schema-level findings carry that limitation.
 
 ## 6. Reproducibility
 
