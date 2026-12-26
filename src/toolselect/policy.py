@@ -32,6 +32,98 @@ POLICY_JSON_FILENAME: Final[str] = "policy.json"
 DETECTOR_BUNDLE_FILENAME: Final[str] = "ood_bundle.joblib"
 REF_INDEX_FILENAME: Final[str] = "ref_index.joblib"
 
+PURE_UNCERTAINTY_OOD_SIGNALS: Final[frozenset[str]] = frozenset(
+    {
+        "max_calibrated_prob",
+        "top1_top2_margin",
+        "neg_entropy",
+        "top3_prob_mass",
+        "energy_score",
+        "raw_top1_score",
+    }
+)
+
+
+@dataclass(frozen=True)
+class OodFeatureDependencies:
+    """Exact runtime feature dependencies required by a Phase 9 policy artifact."""
+
+    primary_ood_signal: str
+    needs_embeddings: bool
+    needs_ref_index: bool
+    needs_ref_index_embeddings: bool
+    needs_learned_bundle: bool
+    mode: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "primary_ood_signal": self.primary_ood_signal,
+            "needs_embeddings": self.needs_embeddings,
+            "needs_ref_index": self.needs_ref_index,
+            "needs_ref_index_embeddings": self.needs_ref_index_embeddings,
+            "needs_learned_bundle": self.needs_learned_bundle,
+            "mode": self.mode,
+        }
+
+
+def resolve_ood_dependencies(
+    *,
+    primary_ood_signal: str,
+    requires_embeddings: bool,
+    has_ref_index_embeddings: bool,
+    learned_bundle_feature_names: Sequence[str] | None = None,
+) -> OodFeatureDependencies:
+    """Determine the minimal feature set needed without changing policy decisions.
+
+    - Pure uncertainty signals (e.g. ``neg_entropy``, ``max_calibrated_prob``) only need
+      classifier logits/probabilities, never ``ReferenceSimilarityIndex`` or MiniLM.
+    - ``ood_lr_uncertainty`` only needs the uncertainty columns (no ref-index / MiniLM).
+    - Hybrid or unknown signals conservatively keep all available dependencies enabled.
+    """
+    if primary_ood_signal in PURE_UNCERTAINTY_OOD_SIGNALS:
+        return OodFeatureDependencies(
+            primary_ood_signal=primary_ood_signal,
+            needs_embeddings=bool(requires_embeddings),
+            needs_ref_index=False,
+            needs_ref_index_embeddings=False,
+            needs_learned_bundle=False,
+            mode=(
+                "classifier_embeddings_only" if requires_embeddings else "uncertainty_only_sparse"
+            ),
+        )
+
+    if primary_ood_signal == "ood_lr_uncertainty":
+        # Verify no similarity features sneak in if feature names are supplied.
+        sim_needed = False
+        if learned_bundle_feature_names:
+            sim_needed = any(
+                name not in PURE_UNCERTAINTY_OOD_SIGNALS for name in learned_bundle_feature_names
+            )
+        if not sim_needed:
+            return OodFeatureDependencies(
+                primary_ood_signal=primary_ood_signal,
+                needs_embeddings=bool(requires_embeddings),
+                needs_ref_index=False,
+                needs_ref_index_embeddings=False,
+                needs_learned_bundle=True,
+                mode=(
+                    "classifier_embeddings_only"
+                    if requires_embeddings
+                    else "uncertainty_bundle_sparse"
+                ),
+            )
+
+    # Conservative default for similarity-based, hybrid, or unknown detectors
+    ref_needs_emb = bool(has_ref_index_embeddings)
+    return OodFeatureDependencies(
+        primary_ood_signal=primary_ood_signal,
+        needs_embeddings=bool(requires_embeddings or ref_needs_emb),
+        needs_ref_index=True,
+        needs_ref_index_embeddings=ref_needs_emb,
+        needs_learned_bundle=True,
+        mode="hybrid_with_ref_index",
+    )
+
 
 class PolicyError(RuntimeError):
     """Raised when policy configuration, thresholds, or saved artifacts are invalid."""
