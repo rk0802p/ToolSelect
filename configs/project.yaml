@@ -1,9 +1,9 @@
-# ToolSelect base project configuration (Phase 5.2 quality gate & provisional v1.1 baselines)
+# ToolSelect base project configuration (Phase 5.3 remediated v1.2 & Phase 6 frozen embeddings)
 # Paths are relative to the repository root (no machine-specific absolute paths).
 
 project:
   name: "ToolSelect"
-  stage: "phase-5.2-quality-gate-provisional"
+  stage: "phase-6-frozen-embeddings-v1.2-provisional"
   description: "CPU-first, trainable tool selection and routing engine for AI agents"
 
 paths:
@@ -11,15 +11,21 @@ paths:
   catalog_file: "catalog/tools_v2.json"
   historical_v1_catalog_file: "catalog/tools_v1.json"
   data_dir: "data"
-  current_dataset_file: "data/v1_1_draft/dataset_v1_1_draft.jsonl"
-  current_splits_dir: "data/v1_1_draft/splits"
-  current_split_manifest: "data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json"
-  # Preserved historical Phase 3 pilot (not current default)
+  current_dataset_file: "data/v1_2_draft/dataset_v1_2_draft.jsonl"
+  current_splits_dir: "data/v1_2_draft/splits"
+  current_split_manifest: "data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json"
+  current_baselines_config_file: "configs/baselines_v1_2.yaml"
+  # Preserved historical Phase 3 pilot and Phase 5.1/5.2 v1.1 (not current defaults)
+  historical_v1_1_dataset_file: "data/v1_1_draft/dataset_v1_1_draft.jsonl"
+  historical_v1_1_split_manifest: "data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json"
+  historical_v1_1_experiments_dir: "artifacts/experiments_v1_1"
   pilot_dataset_file: "data/pilot/pilot_v0_1.jsonl"
   pilot_splits_dir: "data/pilot/splits"
   artifacts_dir: "artifacts"
-  experiments_dir: "artifacts/experiments_v1_1"
+  experiments_dir: "artifacts/experiments_v1_2"
   historical_pilot_experiments_dir: "artifacts/experiments"
+  embeddings_dir: "artifacts/embeddings"
+  embeddings_config_file: "configs/embeddings_minilm_l6_v2.yaml"
 
 runtime:
   device: "cpu"

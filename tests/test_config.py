@@ -17,8 +17,19 @@ def test_load_repository_project_config() -> None:
     assert config.project.name == "ToolSelect"
     assert config.paths.catalog_file == "catalog/tools_v2.json"
     assert config.paths.historical_v1_catalog_file == "catalog/tools_v1.json"
-    assert config.paths.current_dataset_file == "data/v1_1_draft/dataset_v1_1_draft.jsonl"
-    assert config.paths.experiments_dir == "artifacts/experiments_v1_1"
+    assert config.paths.current_dataset_file == "data/v1_2_draft/dataset_v1_2_draft.jsonl"
+    assert (
+        config.paths.current_split_manifest
+        == "data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json"
+    )
+    assert config.paths.current_baselines_config_file == "configs/baselines_v1_2.yaml"
+    assert config.paths.experiments_dir == "artifacts/experiments_v1_2"
+    assert config.paths.historical_v1_1_dataset_file == "data/v1_1_draft/dataset_v1_1_draft.jsonl"
+    assert (
+        config.paths.historical_v1_1_split_manifest
+        == "data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json"
+    )
+    assert config.paths.historical_v1_1_experiments_dir == "artifacts/experiments_v1_1"
     assert config.paths.historical_pilot_experiments_dir == "artifacts/experiments"
     assert config.runtime.device == "cpu"
     assert config.runtime.num_threads == 6

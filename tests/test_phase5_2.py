@@ -38,18 +38,22 @@ V1_1_SPLIT_PATH = (
 V1_1_BATCH_PATH = REPO_ROOT / "data" / "v1_1_draft" / "review_batches" / "v1_1_dev_batch_01.json"
 
 
+V1_2_PATH = REPO_ROOT / "data" / "v1_2_draft" / "dataset_v1_2_draft.jsonl"
+V1_2_SPLIT_PATH = (
+    REPO_ROOT / "data" / "v1_2_draft" / "splits" / "dataset_v1_2_draft_5way_seed42.json"
+)
+
+
 # ---------------------------------------------------------------------------
 # Defaults & catalog compatibility regressions
 # ---------------------------------------------------------------------------
-def test_current_defaults_point_to_v1_1_and_v2_catalog(
+def test_current_defaults_point_to_v1_2_and_v2_catalog(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert str(DEFAULT_DATASET_PATH) == "data\\v1_1_draft\\dataset_v1_1_draft.jsonl" or (
-        DEFAULT_DATASET_PATH.as_posix() == "data/v1_1_draft/dataset_v1_1_draft.jsonl"
-    )
+    assert DEFAULT_DATASET_PATH.as_posix() == "data/v1_2_draft/dataset_v1_2_draft.jsonl"
     assert (
         DEFAULT_SPLIT_MANIFEST_PATH.as_posix()
-        == "data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json"
+        == "data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json"
     )
     assert main(["validate-catalog", "--json"]) == 0
     cat_out = json.loads(capsys.readouterr().out)
@@ -59,7 +63,7 @@ def test_current_defaults_point_to_v1_1_and_v2_catalog(
     rc = main(["--log-level", "ERROR", "validate-dataset", "--dataset", str(PILOT_PATH)])
     assert rc == 1
 
-    # Loading current v1.1 with historical v1 catalog must fail explicitly
+    # Loading historical v1.1 or current v1.2 with historical v1 catalog must fail explicitly
     rc2 = main(
         [
             "--log-level",
@@ -72,6 +76,47 @@ def test_current_defaults_point_to_v1_1_and_v2_catalog(
         ]
     )
     assert rc2 == 1
+    rc3 = main(
+        [
+            "--log-level",
+            "ERROR",
+            "validate-dataset",
+            "--dataset",
+            str(V1_2_PATH),
+            "--catalog",
+            str(CAT_V1_PATH),
+        ]
+    )
+    assert rc3 == 1
+
+    # Cross-version mixing between v1.2 dataset and v1.1 split/batch must fail loudly
+    rc_mix_split = main(
+        [
+            "--log-level",
+            "ERROR",
+            "audit-contamination",
+            "--dataset",
+            str(V1_2_PATH),
+            "--splits",
+            str(V1_1_SPLIT_PATH),
+        ]
+    )
+    assert rc_mix_split == 1
+
+    rc_mix_batch = main(
+        [
+            "--log-level",
+            "ERROR",
+            "export-human-review-pack",
+            "--dataset",
+            str(V1_2_PATH),
+            "--splits",
+            str(V1_2_SPLIT_PATH),
+            "--batch",
+            str(V1_1_BATCH_PATH),
+        ]
+    )
+    assert rc_mix_batch == 1
 
 
 # ---------------------------------------------------------------------------

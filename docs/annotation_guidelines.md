@@ -248,3 +248,35 @@ Allowed `review_status` values:
 - [ ] Does `group_id` cover all paraphrases/template siblings of this request?
 - [ ] Is the text free of real PII, secrets, or unverified external data?
 - [ ] Are provenance (`source`) and rationale (`notes`) excluded from model inputs?
+
+---
+
+## 9. Phase 5.3 Ratified Annotation Policies (`dataset-v1.2-draft`)
+
+The following 13 policy decisions were ratified by the project owner to reconcile automated blind-audit findings against `catalog/tools_v2.json` (`2.0.0`). These policies govern `dataset-v1.2-draft` and future reviews. Policy authorization does **not** constitute independent human verification of individual records; automated policy remediation remains distinct from human-verified review verdicts.
+
+| Policy | Decision | Operational Rule |
+| --- | --- | --- |
+| `P-ENUM` | Option A | Bare escalation queues outside `["tier_2", "tier_3", "security", "billing_specialist"]` (e.g. bare `on_call`) are labeled `unsupported` (`difficulty: "near_ood"`, `domain: "support"`). Qualifier-only expressions such as `"tier_3 on-call"` or `"security on-call"` remain valid `support.escalate_ticket`. |
+| `P-MIXED` | Option A | When *any* required requested operation is unsupported or infeasible (e.g. bare `on_call` escalation + `add_ticket_note`), label the whole request `unsupported` (`near_ood`). Preserve feasible sub-steps in `sidecar_metadata.jsonl` (`step_assessments`) and never silently execute a partial request. |
+| `P-INVOICE` | Option A | Preserve original request text (never rewrite away currency conflicts). Never invent FX rates, quantities, or unit prices. Mark `line_items` missing on conflicting-currency or total-only invoices; also mark `currency` missing when no explicit invoice-level currency role exists. |
+| `P-DATE` | Option A | Never invent a year, timezone, or reference clock (`now()`). Yearless or relative required dates (`"Jan 12"`, `"mid-April"`, `"end of Q1"`, `"next Tuesday"`) go in `missing_arguments`. Unambiguous slash dates (`03/27/2027`, `14/02/2027`) require ISO normalization at extraction. Exclusive search bounds (`"after YYYY-MM-DD"`, `"before YYYY-MM-DD"`) shift by `±1` calendar day for inclusive schema parameters (`date_from`, `date_to`, `due_to`, `due_before`); `"on or before"` remains inclusive. |
+| `P-ARCHIVE` | Option A | Substantive states (`obsolete`, `deprecated`, `replaced`, `"uses the new version"`) satisfy `documents.archive_document.reason`. Pure imperative phrasing (`"Decommission DOC-XXXX by putting it in archived status."`) omits *why* and maps to `missing_arguments: ["reason"]`. |
+| `P-TITLE` | Option A | Verbatim reuse of a substantive customer symptom phrase may satisfy both `subject`/`title` and `description` when meeting `minLength`, inventing zero new facts. |
+| `P-CONTENT` | Option A | Copy only explicitly supplied text into `note`/`message`/`body`. Date references to unspecified findings (`"noting 2027-05-22 findings"`) and bare task titles (`"summarizing <task title>"`) are `missing_arguments` (`["note"]` / `["message"]`). |
+| `P-DISPUTE` | Option A | Grounded terse discrepancy phrases (`"erroneous invoice charge"`) satisfy `description` (`minLength 5`). Never guess a specific `reason_code` enum from generic wording → `missing_arguments: ["reason_code"]`. |
+| `P-FILTER` | Option A | Keep `missing_arguments ⊆ tool.input_schema.required`. Literal `"urgent"` provides a grounded `communication.search_messages.query` under catalog v2 (`single_tool`), with a sidecar caveat that keyword matching ≠ semantic urgency recall. Never silently broaden unresolved optional filters (`"open"`, yearless `"Q1–Q4"`, unsupported date filters on `documents.search_documents`). |
+| `P-ROLLUP` | Option A2 | Requests requiring unguaranteed `"burndown"` series from `projects.get_sprint_summary` are labeled `unsupported` (`difficulty: "near_ood"`, `domain: "projects"`), with completion-stats partial capability recorded in sidecar metadata. |
+| `P-AMBIG` | Option A | Every candidate tool in `ambiguous` requires positive semantic evidence. Remove `communication.draft_email` when imperative `"Message"` has no draft cue (`amb:4`); remove `finance.flag_billing_dispute` from generic `"Take a look at INV-..."` (`amb:6`); resolve `"Check on <project> tasks"` (`amb:13`) and `"Check on blocked items."` to `projects.search_tasks`. |
+| `P-STEPS` | Option A (sidecar) | Retain `schema_version = "1.1.0"`, flat ordered `candidate_tools`, and empty top-level `missing_arguments` on `multi_intent`. Track per-step arguments, missing slots, dependencies, and unsupported sub-operations in `sidecar_metadata.jsonl`. |
+| `P-ARGS` | Option A | Keep `unannotated_args` strictly distinct from `missing_arguments` and `complete`. Do not fabricate missing argument annotations or promote unannotated siblings ad hoc. |
+
+### Conditional `anyOf` Validation Note (Deferred to Phase 11)
+
+`catalog/tools_v2.json` expresses `anyOf` on `finance.get_payment_status` (`payment_id` OR `invoice_id`), enforced on `single_tool` records with populated `expected_arguments`. Because `missing_arguments` enforces `⊆ tool.input_schema.required` (which is `()` for `get_payment_status`), representing a hypothetical record missing *both* conditional IDs requires an optional schema addition deferred to Phase 11. Opt-in `strict_missing_partition=True` in `validate_dataset_records()` enforces `missing_arguments == required - present_non_null` whenever `expected_arguments` is populated on `missing_arguments` records.
+
+### Owner-Resolved Policy Dispositions (Phase 5.3)
+
+- `v1_001490` (`train`): `missing_arguments` (`["message"]`) — a task title is insufficient to generate a factual progress summary.
+- `v1_004576` (`train`): retain `ambiguous` (`["projects.create_task", "support.create_ticket"]`).
+- `v1p_ex_000709` (`train`): retain `ambiguous` (`["finance.get_payment_status", "finance.search_invoices"]`).

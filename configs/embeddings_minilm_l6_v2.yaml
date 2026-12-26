@@ -1,0 +1,23 @@
+# ToolSelect Phase 6 frozen semantic encoder configuration.
+# Model: sentence-transformers/all-MiniLM-L6-v2 (Apache-2.0)
+# Runtime: CPU-only ONNX Runtime (official upstream FP32 onnx/model.onnx)
+# Paths are relative to the repository root (no machine-specific absolute paths).
+
+model_id: "sentence-transformers/all-MiniLM-L6-v2"
+revision: "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+license: "apache-2.0"
+runtime: "onnxruntime"
+onnx_filename: "onnx/model.onnx"
+tokenizer_filename: "tokenizer.json"
+embedding_dim: 384
+max_seq_length: 256
+pooling: "mean"
+normalize_embeddings: true
+dtype: "float32"
+batch_size: 8
+num_threads: 6
+provider: "CPUExecutionProvider"
+local_files_only: false
+cache_dir: "cache/huggingface"
+model_dir: null
+notes: "Frozen inference-only encoder. Upstream sentence_bert_config.json uses max_seq_length=256 and modules.json applies attention-masked mean pooling + L2 normalization."

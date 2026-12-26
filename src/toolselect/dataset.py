@@ -194,11 +194,12 @@ def _validate_expected_arguments_against_tool(
     missing_arguments: tuple[str, ...],
     *,
     label_type: LabelType | None = None,
+    strict_missing_partition: bool = False,
 ) -> list[str]:
     if expected_arguments is None:
         return []
     is_single_complete = label_type is LabelType.SINGLE_TOOL
-    return validate_arguments_against_schema(
+    errors = validate_arguments_against_schema(
         tool,
         expected_arguments,
         missing_arguments=missing_arguments,
@@ -206,6 +207,17 @@ def _validate_expected_arguments_against_tool(
         enforce_any_of=is_single_complete,
         path_prefix="expected_arguments",
     )
+    if strict_missing_partition and label_type is LabelType.MISSING_ARGUMENTS:
+        present_non_null = {k for k, v in expected_arguments.items() if v is not None}
+        expected_missing = sorted(set(tool.required_parameters) - present_non_null)
+        actual_missing = sorted(missing_arguments)
+        if actual_missing != expected_missing:
+            errors.append(
+                "missing_arguments partition mismatch for "
+                f"{tool.tool_id!r}: declared={actual_missing}, "
+                f"expected(required - present_non_null)={expected_missing}"
+            )
+    return errors
 
 
 class DatasetRecord(BaseModel):
@@ -679,6 +691,7 @@ def validate_dataset_records(
     *,
     expected_dataset_version: str | None = None,
     require_all_tools_covered: bool = False,
+    strict_missing_partition: bool = False,
 ) -> list[str]:
     """Validate dataset-wide invariants against an authoritative ToolCatalog.
 
@@ -765,6 +778,7 @@ def validate_dataset_records(
                 rec.expected_arguments,
                 rec.missing_arguments,
                 label_type=rec.label_type,
+                strict_missing_partition=strict_missing_partition,
             ):
                 errors.append(f"{rid}: {arg_err}")
 
@@ -1027,6 +1041,7 @@ def load_and_validate_dataset(
     *,
     expected_dataset_version: str | None = None,
     require_all_tools_covered: bool = False,
+    strict_missing_partition: bool = False,
 ) -> list[DatasetRecord]:
     """Load a JSONL dataset and fail loudly if any catalog/schema invariant fails."""
     records = load_dataset_jsonl(dataset_path)
@@ -1035,6 +1050,7 @@ def load_and_validate_dataset(
         catalog,
         expected_dataset_version=expected_dataset_version,
         require_all_tools_covered=require_all_tools_covered,
+        strict_missing_partition=strict_missing_partition,
     )
     if errors:
         preview = "\n  ".join(errors[:25])

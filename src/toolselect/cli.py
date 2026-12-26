@@ -1,8 +1,8 @@
-"""Command-line interface for ToolSelect (Phase 5.2 quality gate & provisional v1.1 baselines).
+"""Command-line interface for ToolSelect (Phase 5.3 v1.2 defaults & Phase 6 frozen embeddings).
 
-Only real, implemented commands are exposed here. Embedding, neural head,
-calibration, OOD, retrieval, sandbox, API, and ONNX commands will be added in
-their respective phases.
+Only real, implemented commands are exposed here. Neural head, calibration,
+OOD, retrieval, sandbox, API, and ONNX export commands will be added in their
+respective phases.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from toolselect.challenge import (
 from toolselect.config import ConfigError, load_config
 from toolselect.dataset import (
     DatasetError,
+    compute_dataset_hash,
     compute_dataset_stats,
     compute_readiness_summary,
     load_and_validate_dataset,
@@ -48,12 +49,29 @@ from toolselect.dedup import (
     audit_duplicates,
     sweep_near_duplicate_thresholds,
 )
+from toolselect.embeddings import (
+    DEFAULT_EMBEDDING_CONFIG_PATH,
+    EncoderError,
+    FrozenMiniLMEncoder,
+    benchmark_encoder,
+    compute_illustrative_similarity_checks,
+    get_embedding_dependency_versions,
+    load_embedding_config,
+    resolve_model_artifacts,
+)
 from toolselect.experiments import (
     benchmark_router,
     load_experiment_suite_config,
     load_experiments,
     load_model_artifact,
     run_cv_experiment,
+)
+from toolselect.feature_cache import (
+    FeatureCacheError,
+    default_cache_dir_name,
+    enforce_split_policy,
+    extract_and_cache_split_embeddings,
+    validate_feature_cache,
 )
 from toolselect.logging_utils import VALID_LOG_LEVELS, configure_logging
 from toolselect.review import (
@@ -77,13 +95,14 @@ from toolselect.splits import (
 DEFAULT_CONFIG_PATH = Path("configs/project.yaml")
 DEFAULT_DATASET_BUILD_CONFIG_PATH = Path("configs/dataset_v1.yaml")
 
-# Current authoritative defaults (Phase 5.2: catalog v2 + dataset-v1.1-draft)
-DEFAULT_BASELINE_CONFIG_PATH = Path("configs/baselines_v1_1.yaml")
-DEFAULT_DATASET_PATH = Path("data/v1_1_draft/dataset_v1_1_draft.jsonl")
-DEFAULT_SPLIT_MANIFEST_PATH = Path("data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json")
-DEFAULT_REVIEW_BATCH_DIR = Path("data/v1_1_draft/review_batches")
-DEFAULT_REVIEW_LEDGER_PATH = Path("data/v1_1_draft/review_ledger.jsonl")
-DEFAULT_EXPERIMENTS_DIR = Path("artifacts/experiments_v1_1")
+# Current authoritative defaults (Phase 5.3 & Phase 6: catalog v2 + dataset-v1.2-draft)
+DEFAULT_BASELINE_CONFIG_PATH = Path("configs/baselines_v1_2.yaml")
+DEFAULT_DATASET_PATH = Path("data/v1_2_draft/dataset_v1_2_draft.jsonl")
+DEFAULT_SPLIT_MANIFEST_PATH = Path("data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json")
+DEFAULT_REVIEW_BATCH_DIR = Path("data/v1_2_draft/review_batches")
+DEFAULT_REVIEW_LEDGER_PATH = Path("data/v1_2_draft/review_ledger.jsonl")
+DEFAULT_EXPERIMENTS_DIR = Path("artifacts/experiments_v1_2")
+DEFAULT_EMBEDDINGS_DIR = Path("artifacts/embeddings")
 
 # Preserved historical artifact paths (explicitly separated from current defaults)
 DEFAULT_HISTORICAL_PILOT_DATASET_PATH = Path("data/pilot/pilot_v0_1.jsonl")
@@ -92,6 +111,15 @@ DEFAULT_HISTORICAL_V1_0_DATASET_PATH = Path("data/v1_draft/dataset_v1_0_draft.js
 DEFAULT_HISTORICAL_V1_0_SPLIT_PATH = Path(
     "data/v1_draft/splits/dataset_v1_0_draft_5way_seed42.json"
 )
+DEFAULT_HISTORICAL_V1_1_BASELINE_CONFIG_PATH = Path("configs/baselines_v1_1.yaml")
+DEFAULT_HISTORICAL_V1_1_DATASET_PATH = Path("data/v1_1_draft/dataset_v1_1_draft.jsonl")
+DEFAULT_HISTORICAL_V1_1_SPLIT_PATH = Path(
+    "data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json"
+)
+DEFAULT_HISTORICAL_V1_1_REVIEW_BATCH_PATH = Path(
+    "data/v1_1_draft/review_batches/v1_1_dev_batch_01.json"
+)
+DEFAULT_HISTORICAL_V1_1_EXPERIMENTS_DIR = Path("artifacts/experiments_v1_1")
 DEFAULT_HISTORICAL_PILOT_EXPERIMENTS_DIR = Path("artifacts/experiments")
 
 # Backward-compatible aliases (prefer explicit constants above)
@@ -111,6 +139,41 @@ def _load_cli_catalog(catalog_arg: str | None) -> Iterator[tuple[ToolCatalog, st
         yield load_catalog(resolved_path), str(resolved_path), source_label
 
 
+def _verify_dataset_split_catalog_alignment(
+    records: Sequence[Any],
+    split_manifest: Any,
+    catalog: ToolCatalog,
+) -> tuple[str, str]:
+    """Fail loudly if dataset, split manifest, and catalog versions/hashes diverge."""
+    versions = sorted({r.dataset_version for r in records})
+    if len(versions) != 1:
+        raise SplitError(f"Dataset must have exactly one dataset_version, got {versions}.")
+    ds_version = versions[0]
+    ds_hash = compute_dataset_hash(list(records))
+    if split_manifest.dataset_version != ds_version:
+        raise SplitError(
+            f"Version mismatch between dataset ({ds_version!r}) and split manifest "
+            f"({split_manifest.dataset_version!r}). Refusing to mix artifacts."
+        )
+    if split_manifest.dataset_hash != ds_hash:
+        raise SplitError(
+            f"Dataset hash mismatch against split manifest: dataset={ds_hash}, "
+            f"split_manifest={split_manifest.dataset_hash}. Refusing to mix artifacts."
+        )
+    if (
+        split_manifest.catalog_id != catalog.catalog_id
+        or split_manifest.catalog_version != catalog.catalog_version
+        or split_manifest.catalog_hash != catalog.content_hash()
+    ):
+        raise SplitError(
+            f"Catalog mismatch against split manifest: catalog={catalog.catalog_id} "
+            f"v{catalog.catalog_version} ({catalog.content_hash()[:12]}...), "
+            f"split_manifest={split_manifest.catalog_id} v{split_manifest.catalog_version} "
+            f"({split_manifest.catalog_hash[:12]}...)."
+        )
+    return ds_version, ds_hash
+
+
 def collect_runtime_info() -> dict[str, Any]:
     """Gather lightweight, non-sensitive local environment information."""
     return {
@@ -122,10 +185,14 @@ def collect_runtime_info() -> dict[str, Any]:
         "machine": platform.machine(),
         "cpu_count_logical": os.cpu_count(),
         "current_catalog": "catalog/tools_v2.json",
-        "current_dataset": "dataset-v1.1-draft (unreviewed)",
+        "current_dataset": "dataset-v1.2-draft (unreviewed)",
+        "current_split_manifest": "data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json",
+        "current_baselines_config": "configs/baselines_v1_2.yaml",
+        "current_embeddings_config": "configs/embeddings_minilm_l6_v2.yaml",
         "phase_status": (
-            "Phase 5.2 quality gate (dataset-v1.1-draft + catalog/tools_v2.json, "
-            "human review pending, provisional v1.1 classical baselines)"
+            "Phase 5.3 remediated dataset + Phase 6 frozen embeddings "
+            "(dataset-v1.2-draft + catalog/tools_v2.json, human review pending, "
+            "Phase 7 training not started)"
         ),
     }
 
@@ -966,6 +1033,7 @@ def _cmd_audit_contamination(args: argparse.Namespace) -> int:
             id_to_split = None
             if args.splits:
                 manifest = load_split_manifest(args.splits)
+                _verify_dataset_split_catalog_alignment(records, manifest, catalog)
                 id_to_split = {
                     eid: sname for sname, eids in manifest.split_example_ids.items() for eid in eids
                 }
@@ -1100,6 +1168,7 @@ def _cmd_export_review_batch(args: argparse.Namespace) -> int:
         with _load_cli_catalog(args.catalog) as (catalog, _, _):
             records = load_and_validate_dataset(args.dataset, catalog)
             manifest = load_split_manifest(args.splits)
+            _verify_dataset_split_catalog_alignment(records, manifest, catalog)
             batch = export_review_batch(
                 records,
                 catalog,
@@ -1135,6 +1204,7 @@ def _cmd_import_review_batch(args: argparse.Namespace) -> int:
             sealed_ids: set[str] = set()
             if args.splits:
                 manifest = load_split_manifest(args.splits)
+                _verify_dataset_split_catalog_alignment(records, manifest, catalog)
                 for sname in ("test", "pilot_test"):
                     sealed_ids.update(manifest.split_example_ids.get(sname, ()))
             entries, skipped_identical, errors = import_review_batch_with_report(
@@ -1183,6 +1253,7 @@ def _cmd_export_human_review_pack(args: argparse.Namespace) -> int:
         with _load_cli_catalog(args.catalog) as (catalog, _, _):
             records = load_and_validate_dataset(args.dataset, catalog)
             manifest = load_split_manifest(args.splits)
+            _verify_dataset_split_catalog_alignment(records, manifest, catalog)
             summary = export_human_review_pack(
                 records,
                 catalog,
@@ -1219,6 +1290,7 @@ def _cmd_convert_review_csv(args: argparse.Namespace) -> int:
         with _load_cli_catalog(args.catalog) as (catalog, _, _):
             records = load_and_validate_dataset(args.dataset, catalog)
             manifest = load_split_manifest(args.splits)
+            _verify_dataset_split_catalog_alignment(records, manifest, catalog)
             batch = convert_review_csv_to_batch(
                 args.csv,
                 records,
@@ -1303,13 +1375,365 @@ def _cmd_export_challenge_brief(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_encoder_info(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    try:
+        config = load_embedding_config(args.config)
+        artifacts_info: dict[str, Any] | None = None
+        if args.resolve_artifacts:
+            resolved = resolve_model_artifacts(config)
+            artifacts_info = {
+                "source": resolved.source,
+                "model_path": str(resolved.model_path),
+                "tokenizer_path": str(resolved.tokenizer_path),
+                "model_bytes": resolved.model_bytes,
+                "tokenizer_bytes": resolved.tokenizer_bytes,
+                "model_sha256": resolved.model_sha256,
+                "tokenizer_sha256": resolved.tokenizer_sha256,
+            }
+        payload = {
+            "config_path": str(args.config),
+            "spec_hash": config.spec_hash(),
+            "config": config.model_dump(mode="json"),
+            "dependencies": get_embedding_dependency_versions(),
+            "artifacts": artifacts_info,
+        }
+    except EncoderError as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"Encoder:      {config.model_id}@{config.revision}")
+        print(f"License:      {config.license} | Runtime: {config.runtime} ({config.provider})")
+        print(
+            f"Spec:         dim={config.embedding_dim}, max_seq_len={config.max_seq_length}, "
+            f"pooling={config.pooling}, normalize={config.normalize_embeddings}, "
+            f"dtype={config.dtype}"
+        )
+        print(f"Execution:    batch_size={config.batch_size}, num_threads={config.num_threads}")
+        print(f"Spec SHA-256: {payload['spec_hash']}")
+        if artifacts_info:
+            print(
+                f"Artifacts:    model={artifacts_info['model_bytes']:,} B "
+                f"(sha={artifacts_info['model_sha256'][:12]}...), "
+                f"tok={artifacts_info['tokenizer_bytes']:,} B"
+            )
+    return 0
+
+
+def _cmd_extract_embeddings(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    try:
+        config = load_embedding_config(args.config)
+        overrides: dict[str, Any] = {}
+        if args.batch_size is not None:
+            overrides["batch_size"] = args.batch_size
+        if args.num_threads is not None:
+            overrides["num_threads"] = args.num_threads
+        if args.max_seq_length is not None:
+            overrides["max_seq_length"] = args.max_seq_length
+        if args.local_files_only:
+            overrides["local_files_only"] = True
+        if overrides:
+            config = config.model_copy(update=overrides)
+
+        with _load_cli_catalog(args.catalog) as (catalog, _, _):
+            records = load_and_validate_dataset(args.dataset, catalog)
+            split_manifest = load_split_manifest(args.splits)
+            _verify_dataset_split_catalog_alignment(records, split_manifest, catalog)
+            splits = list(dict.fromkeys(args.split or ["train", "dev"]))
+            for split_name in splits:
+                enforce_split_policy(
+                    split_name,
+                    allow_sealed_splits=args.allow_sealed,
+                    authorization_reason=args.authorization_reason,
+                )
+            out_root = Path(args.output_dir)
+
+            encoder: FrozenMiniLMEncoder | None = None
+            results: list[dict[str, Any]] = []
+            for split_name in splits:
+                dir_name = default_cache_dir_name(
+                    split_manifest.dataset_version, "minilm_l6_v2", split_name
+                )
+                cache_dir = out_root / dir_name
+                # Lazily instantiate encoder only if needed (allows pure cache-reuse checks).
+                if encoder is None:
+                    encoder = FrozenMiniLMEncoder(config)
+                manifest, reused = extract_and_cache_split_embeddings(
+                    encoder=encoder,
+                    config=config,
+                    records=records,
+                    catalog=catalog,
+                    split_manifest=split_manifest,
+                    split_manifest_path=args.splits,
+                    split_name=split_name,
+                    cache_dir=cache_dir,
+                    overwrite=args.overwrite,
+                    allow_sealed_splits=args.allow_sealed,
+                    authorization_reason=args.authorization_reason,
+                )
+                results.append(
+                    {
+                        "split": split_name,
+                        "cache_dir": str(cache_dir).replace("\\", "/"),
+                        "reused": reused,
+                        "matrix_shape": manifest["matrix_shape"],
+                        "dtype": manifest["dtype"],
+                        "truncated_count": manifest["token_length_stats"]["truncated_count"],
+                        "duration_ms": manifest["extraction"]["duration_ms"],
+                        "embeddings_sha256": manifest["checksums"]["embeddings_npy_sha256"],
+                        "spec_hash": manifest["encoder"]["spec_hash"],
+                    }
+                )
+    except (CatalogError, DatasetError, SplitError, EncoderError, FeatureCacheError) as exc:
+        logger.error("%s", exc)
+        return 1
+
+    payload = {
+        "dataset": str(args.dataset).replace("\\", "/"),
+        "dataset_version": split_manifest.dataset_version,
+        "catalog_version": catalog.catalog_version,
+        "encoder": f"{config.model_id}@{config.revision}",
+        "spec_hash": config.spec_hash(),
+        "results": results,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(
+            f"Embeddings ready | dataset={payload['dataset_version']} "
+            f"| catalog={payload['catalog_version']} | encoder={payload['encoder']}"
+        )
+        for item in results:
+            state = "REUSED" if item["reused"] else f"EXTRACTED ({item['duration_ms']:.1f} ms)"
+            print(
+                f"  {item['split']:<11} {state:<22} shape={item['matrix_shape']} "
+                f"dtype={item['dtype']} truncated={item['truncated_count']} -> {item['cache_dir']}"
+            )
+    return 0
+
+
+def _cmd_validate_embeddings(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    try:
+        expected_ds_hash = None
+        expected_ds_ver = None
+        expected_cat_hash = None
+        expected_split_hash = None
+        expected_spec_hash = None
+        expected_ids = None
+
+        if args.config:
+            expected_spec_hash = load_embedding_config(args.config).spec_hash()
+        if args.catalog or args.dataset or args.splits:
+            with _load_cli_catalog(args.catalog) as (catalog, _, _):
+                expected_cat_hash = catalog.content_hash()
+                if args.dataset:
+                    records = load_and_validate_dataset(args.dataset, catalog)
+                    expected_ds_hash = compute_dataset_hash(records)
+                    versions = sorted({r.dataset_version for r in records})
+                    if len(versions) == 1:
+                        expected_ds_ver = versions[0]
+                if args.splits:
+                    split_manifest = load_split_manifest(args.splits)
+                    if args.dataset:
+                        _verify_dataset_split_catalog_alignment(records, split_manifest, catalog)
+                    expected_split_hash = split_manifest.content_hash()
+                    if args.split_name:
+                        expected_ids = sorted(split_manifest.split_example_ids[args.split_name])
+
+        manifest = validate_feature_cache(
+            args.cache_dir,
+            expected_dataset_hash=expected_ds_hash,
+            expected_dataset_version=expected_ds_ver,
+            expected_catalog_hash=expected_cat_hash,
+            expected_split_manifest_hash=expected_split_hash,
+            expected_split_name=args.split_name,
+            expected_spec_hash=expected_spec_hash,
+            expected_example_ids=expected_ids,
+        )
+    except (
+        CatalogError,
+        DatasetError,
+        SplitError,
+        EncoderError,
+        FeatureCacheError,
+        KeyError,
+    ) as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(
+            json.dumps(
+                {"status": "valid", "cache_dir": str(args.cache_dir), "manifest": manifest},
+                indent=2,
+            )
+        )
+    else:
+        print(f"Feature cache valid: {args.cache_dir}")
+        print(
+            f"  split={manifest['split_name']} dataset={manifest['dataset_version']} "
+            f"catalog={manifest['catalog_version']}"
+        )
+        print(
+            f"  encoder={manifest['encoder']['model_id']}@{manifest['encoder']['revision'][:12]} "
+            f"shape={manifest['matrix_shape']} dtype={manifest['dtype']}"
+        )
+        print(
+            f"  l2_norm={manifest['matrix_stats']['l2_norm']} "
+            f"truncated={manifest['token_length_stats']['truncated_count']}"
+        )
+    return 0
+
+
+def _cmd_inspect_embeddings(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    try:
+        manifest = validate_feature_cache(args.cache_dir)
+    except FeatureCacheError as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(json.dumps(manifest, indent=2))
+    else:
+        enc = manifest["encoder"]
+        sizes = manifest["file_sizes_bytes"]
+        print(f"Cache:        {args.cache_dir}")
+        print(
+            f"Dataset:      {manifest['dataset_version']} (hash={manifest['dataset_hash'][:12]}...)"
+        )
+        print(
+            f"Catalog:      {manifest['catalog_id']} v{manifest['catalog_version']} "
+            f"(hash={manifest['catalog_hash'][:12]}...)"
+        )
+        print(
+            f"Split:        {manifest['split_name']} "
+            f"(manifest_hash={manifest['split_manifest_hash'][:12]}...)"
+        )
+        print(f"Encoder:      {enc['model_id']}@{enc['revision']} ({enc['license']})")
+        print(
+            f"Spec:         dim={enc['embedding_dim']} max_seq={enc['max_seq_length']} "
+            f"pooling={enc['pooling']} norm={enc['normalize_embeddings']} "
+            f"spec={enc['spec_hash'][:12]}..."
+        )
+        print(
+            f"Matrix:       shape={manifest['matrix_shape']} dtype={manifest['dtype']} "
+            f"npy_bytes={sizes['embeddings.npy']:,}"
+        )
+        print(
+            f"Tokens:       min={manifest['token_length_stats']['min_tokens']} "
+            f"p50={manifest['token_length_stats']['p50_tokens']} "
+            f"p95={manifest['token_length_stats']['p95_tokens']} "
+            f"max={manifest['token_length_stats']['max_tokens']} "
+            f"truncated={manifest['token_length_stats']['truncated_count']}"
+        )
+        print(
+            f"Extraction:   {manifest['extraction']['duration_ms']:.1f} ms "
+            f"({manifest['extraction']['throughput_rps']:.1f} req/s, "
+            f"bs={manifest['extraction']['batch_size']}, "
+            f"threads={manifest['extraction']['num_threads']})"
+        )
+    return 0
+
+
+def _cmd_benchmark_encoder(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    try:
+        config = load_embedding_config(args.config)
+        updates: dict[str, Any] = {}
+        if args.num_threads is not None:
+            updates["num_threads"] = args.num_threads
+        if args.max_seq_length is not None:
+            updates["max_seq_length"] = args.max_seq_length
+        if args.local_files_only:
+            updates["local_files_only"] = True
+        if updates:
+            config = config.model_copy(update=updates)
+
+        batch_sizes = [int(x.strip()) for x in args.batch_sizes.split(",") if x.strip()]
+        if args.dataset:
+            with _load_cli_catalog(args.catalog) as (catalog, _, _):
+                records = load_and_validate_dataset(args.dataset, catalog)
+                split_manifest = load_split_manifest(args.splits)
+                _verify_dataset_split_catalog_alignment(records, split_manifest, catalog)
+                if args.split not in ("train", "dev"):
+                    raise FeatureCacheError(
+                        "Benchmarking only permits 'train' or 'dev' in Phase 6, "
+                        f"got {args.split!r}."
+                    )
+                target_ids = set(split_manifest.split_example_ids[args.split])
+                selected = sorted(
+                    (r for r in records if r.example_id in target_ids),
+                    key=lambda r: r.example_id,
+                )[: args.sample_size]
+                from toolselect.baselines import prepare_text_input
+                from toolselect.dataset import extract_model_inputs
+
+                texts = [
+                    prepare_text_input(inp["text"] or "", inp["context"])
+                    for inp in (extract_model_inputs(r) for r in selected)
+                ]
+        else:
+            from toolselect.experiments import DEFAULT_BENCHMARK_QUERIES
+
+            texts = list(DEFAULT_BENCHMARK_QUERIES)
+
+        result = benchmark_encoder(
+            config,
+            texts,
+            batch_sizes=batch_sizes,
+            warmup=args.warmup,
+            repeats=args.repeats,
+        )
+        if args.illustrative_similarity:
+            enc = FrozenMiniLMEncoder(config)
+            result["illustrative_similarity_checks"] = compute_illustrative_similarity_checks(enc)
+    except (
+        CatalogError,
+        DatasetError,
+        SplitError,
+        EncoderError,
+        FeatureCacheError,
+        ValueError,
+    ) as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print(
+            f"Benchmark: {result['model_id']}@{result['revision'][:12]} "
+            f"| threads={result['num_threads']} | n={result['sample_size']}"
+        )
+        print(f"  Cold load:      {result['cold_load_ms']:.1f} ms")
+        sl = result["single_latency_ms"]
+        print(
+            f"  Warm single:    p50={sl['p50']:.2f} ms | p95={sl['p95']:.2f} ms | "
+            f"mean={sl['mean']:.2f} ms ({sl['throughput_rps']:.1f} req/s)"
+        )
+        for br in result["batch_benchmarks"]:
+            print(
+                f"  Batch bs={br['batch_size']:<3}    {br['median_duration_ms']:.1f} ms total | "
+                f"{br['median_ms_per_text']:.2f} ms/text | {br['throughput_rps']:.1f} req/s"
+            )
+        mb = result["memory_mib"]["after_benchmark"]
+        print(f"  Memory:         RSS={mb['rss_mib']} MiB | Peak WSet={mb['peak_wset_mib']} MiB")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
         prog="toolselect",
         description=(
             "ToolSelect — CPU-first, trainable tool selection and routing engine "
-            "(Phase 5.2 quality gate: catalog v2, dataset-v1.1-draft, review pack & baselines)."
+            "(Phase 5.3 & Phase 6: catalog v2, dataset-v1.2-draft, baselines & frozen embeddings)."
         ),
     )
     parser.add_argument(
@@ -1569,7 +1993,7 @@ def build_parser() -> argparse.ArgumentParser:
     exp_rev_parser.add_argument("--dataset", default=str(DEFAULT_V1_DATASET_PATH))
     exp_rev_parser.add_argument("--splits", default=str(DEFAULT_V1_SPLIT_PATH))
     exp_rev_parser.add_argument("--catalog", default=None)
-    exp_rev_parser.add_argument("--batch-name", default="v1_1_dev_batch_01")
+    exp_rev_parser.add_argument("--batch-name", default="v1_2_dev_batch_01")
     exp_rev_parser.add_argument("--batch-size", type=int, default=120)
     exp_rev_parser.add_argument("--seed", type=int, default=42)
     exp_rev_parser.add_argument("--exclude-split", action="append", default=["test", "pilot_test"])
@@ -1602,11 +2026,13 @@ def build_parser() -> argparse.ArgumentParser:
     pack_parser.add_argument("--splits", default=str(DEFAULT_SPLIT_MANIFEST_PATH))
     pack_parser.add_argument("--catalog", default=None)
     pack_parser.add_argument(
-        "--batch", default=str(DEFAULT_REVIEW_BATCH_DIR / "v1_1_dev_batch_01.json")
+        "--batch",
+        default=None,
+        help="Optional existing version-matched review batch JSON to merge (default: none).",
     )
     pack_parser.add_argument("--automated-decisions", default=None)
     pack_parser.add_argument("--exclude-split", action="append", default=["test", "pilot_test"])
-    pack_parser.add_argument("--output-dir", default="artifacts/tmp/phase5_2_human_review")
+    pack_parser.add_argument("--output-dir", default="artifacts/tmp/phase5_3_human_review")
     pack_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     pack_parser.set_defaults(handler=_cmd_export_human_review_pack)
 
@@ -1618,7 +2044,7 @@ def build_parser() -> argparse.ArgumentParser:
     csv_conv_parser.add_argument("--dataset", default=str(DEFAULT_DATASET_PATH))
     csv_conv_parser.add_argument("--splits", default=str(DEFAULT_SPLIT_MANIFEST_PATH))
     csv_conv_parser.add_argument("--catalog", default=None)
-    csv_conv_parser.add_argument("--batch-name", default="v1_1_phase5_2_owner_pass")
+    csv_conv_parser.add_argument("--batch-name", default="v1_2_phase5_3_owner_pass")
     csv_conv_parser.add_argument("--output", required=True)
     csv_conv_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     csv_conv_parser.set_defaults(handler=_cmd_convert_review_csv)
@@ -1641,6 +2067,78 @@ def build_parser() -> argparse.ArgumentParser:
     brief_parser.add_argument("--catalog", default=None)
     brief_parser.add_argument("--output", default=None)
     brief_parser.set_defaults(handler=_cmd_export_challenge_brief)
+
+    enc_info_parser = subparsers.add_parser(
+        "encoder-info",
+        help="Inspect pinned frozen embedding encoder configuration and dependencies.",
+    )
+    enc_info_parser.add_argument("--config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    enc_info_parser.add_argument("--resolve-artifacts", action="store_true")
+    enc_info_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    enc_info_parser.set_defaults(handler=_cmd_encoder_info)
+
+    ext_emb_parser = subparsers.add_parser(
+        "extract-embeddings",
+        help="Extract or reuse cached float32 embeddings for allowed splits (train, dev).",
+    )
+    ext_emb_parser.add_argument("--config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    ext_emb_parser.add_argument("--dataset", default=str(DEFAULT_DATASET_PATH))
+    ext_emb_parser.add_argument("--splits", default=str(DEFAULT_SPLIT_MANIFEST_PATH))
+    ext_emb_parser.add_argument("--catalog", default=None)
+    ext_emb_parser.add_argument(
+        "--split", action="append", default=None, help="Split to extract (default: train and dev)."
+    )
+    ext_emb_parser.add_argument("--output-dir", default=str(DEFAULT_EMBEDDINGS_DIR))
+    ext_emb_parser.add_argument("--batch-size", type=int, default=None)
+    ext_emb_parser.add_argument("--num-threads", type=int, default=None)
+    ext_emb_parser.add_argument("--max-seq-length", type=int, default=None)
+    ext_emb_parser.add_argument("--local-files-only", action="store_true")
+    ext_emb_parser.add_argument("--overwrite", action="store_true")
+    ext_emb_parser.add_argument("--allow-sealed", action="store_true")
+    ext_emb_parser.add_argument("--authorization-reason", default=None)
+    ext_emb_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ext_emb_parser.set_defaults(handler=_cmd_extract_embeddings)
+
+    val_emb_parser = subparsers.add_parser(
+        "validate-embeddings",
+        help="Validate feature cache integrity, checksums, alignment, and compatibility.",
+    )
+    val_emb_parser.add_argument("--cache-dir", required=True)
+    val_emb_parser.add_argument("--config", default=None)
+    val_emb_parser.add_argument("--dataset", default=None)
+    val_emb_parser.add_argument("--splits", default=None)
+    val_emb_parser.add_argument("--split-name", default=None)
+    val_emb_parser.add_argument("--catalog", default=None)
+    val_emb_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    val_emb_parser.set_defaults(handler=_cmd_validate_embeddings)
+
+    insp_emb_parser = subparsers.add_parser(
+        "inspect-embeddings",
+        help="Inspect metadata, shapes, norm stats, and checksums of a cached split.",
+    )
+    insp_emb_parser.add_argument("--cache-dir", required=True)
+    insp_emb_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    insp_emb_parser.set_defaults(handler=_cmd_inspect_embeddings)
+
+    bench_enc_parser = subparsers.add_parser(
+        "benchmark-encoder",
+        help="Benchmark CPU cold load, single latency, batch throughput, and peak memory.",
+    )
+    bench_enc_parser.add_argument("--config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    bench_enc_parser.add_argument("--dataset", default=None)
+    bench_enc_parser.add_argument("--splits", default=str(DEFAULT_SPLIT_MANIFEST_PATH))
+    bench_enc_parser.add_argument("--split", default="dev")
+    bench_enc_parser.add_argument("--catalog", default=None)
+    bench_enc_parser.add_argument("--sample-size", type=int, default=128)
+    bench_enc_parser.add_argument("--batch-sizes", default="4,8")
+    bench_enc_parser.add_argument("--warmup", type=int, default=3)
+    bench_enc_parser.add_argument("--repeats", type=int, default=3)
+    bench_enc_parser.add_argument("--num-threads", type=int, default=None)
+    bench_enc_parser.add_argument("--max-seq-length", type=int, default=None)
+    bench_enc_parser.add_argument("--local-files-only", action="store_true")
+    bench_enc_parser.add_argument("--illustrative-similarity", action="store_true")
+    bench_enc_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    bench_enc_parser.set_defaults(handler=_cmd_benchmark_encoder)
 
     return parser
 

@@ -48,6 +48,7 @@ Desktop.ini
 /artifacts/models/
 /artifacts/experiments/
 /artifacts/experiments_v1_1/
+/artifacts/experiments_v1_2/
 /artifacts/checkpoints/
 /artifacts/onnx/
 /artifacts/embeddings/
@@ -81,6 +82,8 @@ Desktop.ini
 /data/v1_draft/review_batches/
 /data/v1_draft/review_ledger.jsonl
 /data/v1_1_draft/review_ledger.jsonl
+/data/v1_2_draft/review_batches/
+/data/v1_2_draft/review_ledger.jsonl
 
 # Local logs
 *.log

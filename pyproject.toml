@@ -18,6 +18,13 @@ classical = [
     "psutil>=6.0,<7",
     "scikit-learn>=1.5,<2",
 ]
+embeddings = [
+    "huggingface-hub>=0.26,<3",
+    "numpy>=1.26,<3",
+    "onnxruntime>=1.19,<2",
+    "psutil>=6.0,<7",
+    "tokenizers>=0.20,<2",
+]
 
 [dependency-groups]
 dev = [
@@ -51,13 +58,22 @@ exclude = [
     "/data/raw",
     "/data/interim",
     "/data/cache",
+    "/data/challenge/*.jsonl",
+    "/data/v1_draft/review_batches",
+    "/data/v1_draft/review_ledger.jsonl",
+    "/data/v1_1_draft/review_ledger.jsonl",
+    "/data/v1_2_draft/review_batches",
+    "/data/v1_2_draft/review_ledger.jsonl",
     "/logs",
 ]
 
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
-addopts = "-ra --strict-markers --strict-config"
+addopts = "-ra --strict-markers --strict-config -m \"not embeddings_model\""
+markers = [
+    "embeddings_model: integration tests requiring the real pretrained MiniLM model and embeddings extra",
+]
 
 [tool.ruff]
 target-version = "py311"

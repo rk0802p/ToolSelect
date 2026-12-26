@@ -820,12 +820,48 @@ def _relevant_tools_summary(record: DatasetRecord, catalog: ToolCatalog) -> tupl
     return ids, " | ".join(parts)
 
 
+def _assert_dataset_split_catalog_match(
+    records: Sequence[DatasetRecord],
+    split_manifest: SplitManifest,
+    catalog: ToolCatalog,
+) -> tuple[str, str]:
+    dataset_versions = sorted({r.dataset_version for r in records})
+    if len(dataset_versions) != 1:
+        raise ReviewError(
+            f"Expected single dataset_version across records, got {dataset_versions}."
+        )
+    dataset_version = dataset_versions[0]
+    dataset_hash = compute_dataset_hash(records)
+    if split_manifest.dataset_version != dataset_version:
+        raise ReviewError(
+            f"Split manifest dataset_version mismatch: split={split_manifest.dataset_version!r}, "
+            f"dataset={dataset_version!r}. Refusing to mix versions."
+        )
+    if split_manifest.dataset_hash != dataset_hash:
+        raise ReviewError(
+            f"Split manifest dataset_hash mismatch: split={split_manifest.dataset_hash}, "
+            f"dataset={dataset_hash}. Refusing to mix artifacts."
+        )
+    if (
+        split_manifest.catalog_id != catalog.catalog_id
+        or split_manifest.catalog_version != catalog.catalog_version
+        or split_manifest.catalog_hash != catalog.content_hash()
+    ):
+        raise ReviewError(
+            f"Split manifest catalog mismatch: split={split_manifest.catalog_id} "
+            f"v{split_manifest.catalog_version} ({split_manifest.catalog_hash[:12]}...), "
+            f"catalog={catalog.catalog_id} v{catalog.catalog_version} "
+            f"({catalog.content_hash()[:12]}...)."
+        )
+    return dataset_version, dataset_hash
+
+
 def export_human_review_pack(
     records: Sequence[DatasetRecord],
     catalog: ToolCatalog,
     split_manifest: SplitManifest,
     *,
-    existing_batch_path: str | Path,
+    existing_batch_path: str | Path | None = None,
     automated_decisions_path: str | Path | None = None,
     output_dir: str | Path,
     exclude_splits: Sequence[str] = ("test", "pilot_test"),
@@ -847,14 +883,44 @@ def export_human_review_pack(
     id_to_split = {
         eid: sname for sname, eids in split_manifest.split_example_ids.items() for eid in eids
     }
+    dataset_version, dataset_hash = _assert_dataset_split_catalog_match(
+        records, split_manifest, catalog
+    )
     excluded = set(exclude_splits)
 
-    batch_payload = json.loads(Path(existing_batch_path).read_text(encoding="utf-8"))
-    batch_ids = [
-        item["example_id"]
-        for item in batch_payload.get("items", [])
-        if id_to_split.get(item["example_id"]) not in excluded
-    ]
+    batch_ids: list[str] = []
+    if existing_batch_path is not None:
+        batch_payload = json.loads(Path(existing_batch_path).read_text(encoding="utf-8"))
+        if batch_payload.get("dataset_version") != dataset_version:
+            raise ReviewError(
+                f"Review batch dataset_version mismatch: "
+                f"batch={batch_payload.get('dataset_version')!r}, dataset={dataset_version!r}. "
+                "Refusing to mix review batches across dataset versions."
+            )
+        if batch_payload.get("dataset_hash") != dataset_hash:
+            raise ReviewError(
+                f"Review batch dataset_hash mismatch: batch={batch_payload.get('dataset_hash')}, "
+                f"dataset={dataset_hash}."
+            )
+        if batch_payload.get("catalog_hash") != catalog.content_hash():
+            raise ReviewError(
+                f"Review batch catalog_hash mismatch: batch={batch_payload.get('catalog_hash')}, "
+                f"catalog={catalog.content_hash()}."
+            )
+        if (
+            batch_payload.get("split_manifest_hash") is not None
+            and batch_payload.get("split_manifest_hash") != split_manifest.content_hash()
+        ):
+            raise ReviewError(
+                "Review batch split_manifest_hash mismatch: "
+                f"batch={batch_payload.get('split_manifest_hash')}, "
+                f"split={split_manifest.content_hash()}."
+            )
+        batch_ids = [
+            item["example_id"]
+            for item in batch_payload.get("items", [])
+            if id_to_split.get(item["example_id"]) not in excluded
+        ]
     batch_id_set = set(batch_ids)
 
     flagged_all = [r for r in records if r.review_status is ReviewStatus.NEEDS_REVIEW]
@@ -1050,8 +1116,14 @@ def export_human_review_pack(
         },
     }
 
+    guide_ds_slug = (
+        "v1_2_draft"
+        if dataset_version == "dataset-v1.2-draft"
+        else ("v1_1_draft" if dataset_version == "dataset-v1.1-draft" else dataset_version)
+    )
+    guide_batch_name = f"{guide_ds_slug.replace('_draft', '')}_owner_review_pass"
     guide_lines = [
-        "# ToolSelect Phase 5.2 Human Review & Adjudication Pack",
+        f"# ToolSelect Human Review & Adjudication Pack (`{summary['dataset_version']}`)",
         "",
         "> **Integrity Notice:** Zero human verdicts are pre-filled. All AI outputs in "
         "`adjudication_sheet.csv` are clearly prefixed `AUTOMATED_AUDIT:` and are **not** "
@@ -1064,7 +1136,7 @@ def export_human_review_pack(
         f"- **Catalog:** `{catalog.catalog_id}` v`{catalog.catalog_version}` "
         f"(`{catalog.content_hash()[:12]}...`)",
         f"- **Excluded splits:** `{summary['excluded_splits']}`",
-        f"- **Existing `v1_1_dev_batch_01` items:** {summary['batch_01_non_test_count']}",
+        f"- **Existing review batch items included:** {summary['batch_01_non_test_count']}",
         f"- **Non-test `needs_review` items:** {summary['needs_review_non_test_count']} "
         f"(`{flagged_non_test_by_split}`)",
         f"- **Overlap (`batch_01 ∩ needs_review`):** {len(overlap_ids)} (`{overlap_ids}`)",
@@ -1080,7 +1152,7 @@ def export_human_review_pack(
         f"  - By `label_type`: `{sealed_by_label}`",
         f"  - By `target_tool`: `{sealed_by_tool}`",
         "- **Recommended protocol:** Have an independent reviewer who is NOT tuning models "
-        "adjudicate these 9 records blind against `catalog/tools_v2.json` and "
+        f"adjudicate these {len(sealed_flagged)} records blind against `catalog/tools_v2.json` and "
         "`docs/annotation_guidelines.md`, OR quarantine them from the primary final test metric "
         "and report both full-test and clean-test aggregates at Phase 15 frozen evaluation.",
         "",
@@ -1094,8 +1166,8 @@ def export_human_review_pack(
         "(e.g. `owner_p1`, NOT email/name), and `reviewer_kind` (`project_owner` or "
         "`independent_human`).",
         "2. **Second-Pass Adjudication (`adjudication_sheet.csv`):** Compare your blind judgment "
-        "against the current dataset label, `annotation_uncertainty`, and (for `batch_01`) "
-        "the `AUTOMATED_AUDIT` suggestions (20 `amend` proposals). Fill `verdict` "
+        "against the current dataset label, `annotation_uncertainty`, and (when provided) "
+        "any `AUTOMATED_AUDIT` suggestions. Fill `verdict` "
         "(`accept` / `correct` / `reject` / `adjudicate` — leave unreviewed rows `pending`), "
         "plus `corrected_*` columns whenever `verdict=correct`, `scenario_realism` (1-5), "
         "`rationale`, `reviewer_id`, and `reviewer_kind`.",
@@ -1104,15 +1176,15 @@ def export_human_review_pack(
         "```powershell",
         "uv run --no-sync toolselect convert-review-csv `",
         f"  --csv {adj_csv.as_posix()} `",
-        "  --batch-name v1_1_phase5_2_owner_pass `",
-        "  --output artifacts/tmp/v1_1_phase5_2_owner_pass.json",
+        f"  --batch-name {guide_batch_name} `",
+        f"  --output artifacts/tmp/{guide_batch_name}.json",
         "",
         "uv run --no-sync toolselect import-review-batch `",
-        "  --batch artifacts/tmp/v1_1_phase5_2_owner_pass.json `",
-        "  --dataset data/v1_1_draft/dataset_v1_1_draft.jsonl `",
-        "  --splits data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json `",
+        f"  --batch artifacts/tmp/{guide_batch_name}.json `",
+        f"  --dataset data/{guide_ds_slug}/dataset_{guide_ds_slug}.jsonl `",
+        f"  --splits data/{guide_ds_slug}/splits/dataset_{guide_ds_slug}_5way_seed42.json `",
         "  --catalog catalog/tools_v2.json `",
-        "  --ledger data/v1_1_draft/review_ledger.jsonl",
+        f"  --ledger data/{guide_ds_slug}/review_ledger.jsonl",
         "```",
         "",
         "## Policy Questions to Resolve During Adjudication",
@@ -1150,6 +1222,7 @@ def convert_review_csv_to_batch(
     cpath = Path(csv_path)
     if not cpath.is_file():
         raise ReviewError(f"Review CSV not found: {cpath}")
+    _assert_dataset_split_catalog_match(records, split_manifest, catalog)
     by_id = {r.example_id: r for r in records}
     id_to_split = {
         eid: sname for sname, eids in split_manifest.split_example_ids.items() for eid in eids
