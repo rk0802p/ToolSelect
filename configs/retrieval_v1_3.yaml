@@ -1,0 +1,62 @@
+# ToolSelect Phase 10 — Semantic Tool Retrieval, Learned Ranking & Dynamic Catalog
+# Frozen dataset-v1.3-draft + catalog/tools_v2.json (30 supported tools)
+# Split discipline:
+#   - train: fit learned pairwise rankers (5-fold template-aware group OOF for clf features)
+#   - dev:   primary development evaluation, representation ablation, unseen-tool evaluation
+#            & frozen Phase 9 policy integration comparison
+#   - policy, calibration: NOT refit or retuned (Phase 9 artifact loaded read-only)
+#   - test, pilot_test, AI challenge benchmark: STRICTLY SEALED and untouched
+
+suite_name: "phase10_retrieval_v1_3"
+train_split: "train"
+dev_split: "dev"
+sealed_splits:
+  - "test"
+  - "pilot_test"
+
+dataset_file: "data/v1_3_draft/dataset_v1_3_draft.jsonl"
+catalog_file: "catalog/tools_v2.json"
+split_manifest_file: "data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json"
+embeddings_config_file: "configs/embeddings_minilm_l6_v2.yaml"
+train_cache_dir: "artifacts/embeddings/minilm_l6_v2__dataset_v1_3_draft__train"
+dev_cache_dir: "artifacts/embeddings/minilm_l6_v2__dataset_v1_3_draft__dev"
+output_dir: "artifacts/retrieval_phase10"
+
+# Frozen Phase 9 primary policy artifact (loaded read-only, NEVER retuned)
+phase9_policy_dir: "artifacts/ood_policy_phase9/svm_wordchar_c1_hinge"
+phase9_base_model_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__svm_wordchar_c1_hinge"
+phase9_calibrator_artifact: "artifacts/calibration_phase8/svm_wordchar_c1_hinge/calibrator.json"
+phase9_baseline_config_name: "svm_wordchar_c1_hinge"
+
+# Retrieval & ranking protocol
+retrieval:
+  default_strategy: "full_catalog"
+  ablation_strategies:
+    - "id_name_desc"
+    - "structured_core"
+    - "full_catalog"
+    - "full_with_examples"
+  methods:
+    - "keyword"
+    - "tfidf_word"
+    - "tfidf_char"
+    - "tfidf_wordchar"
+    - "bm25"
+    - "minilm_dense"
+    - "hybrid_linear"
+    - "rrf_lexical_semantic"
+  rrf_k: 60
+  hybrid_alpha_dense: 0.65
+  candidate_k: 10
+  top_ks: [1, 3, 5, 10]
+
+ranker:
+  seed: 42
+  n_cv_folds: 5
+  n_unseen_tool_folds: 5
+  max_hard_negatives: 6
+  families:
+    - "rank_lr"
+    - "rank_ridge"
+    - "rank_hgb"
+  include_template_families: true
