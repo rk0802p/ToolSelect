@@ -197,9 +197,10 @@ def collect_runtime_info() -> dict[str, Any]:
         "current_baselines_config": "configs/baselines_v1_3.yaml",
         "current_embeddings_config": "configs/embeddings_minilm_l6_v2.yaml",
         "phase_status": (
-            "Phase 8 confidence calibration complete on frozen dataset-v1.3-draft + "
-            "catalog/tools_v2.json (autonomous dataset verification closed; human "
-            "verification optional future enhancement; Phase 9 next)"
+            "Phases 0-15 complete on frozen dataset-v1.3-draft + catalog/tools_v2.json "
+            "(autonomous dataset verification closed; human verification optional future "
+            "enhancement; retrieval, extraction, synthetic SQLite sandbox, FastAPI service, "
+            "ONNX/pruning optimization, and frozen final evaluation complete)"
         ),
     }
 
@@ -1741,6 +1742,9 @@ DEFAULT_CALIBRATION_CONFIG_PATH = Path("configs/calibration_v1_3.yaml")
 DEFAULT_CALIBRATION_OUTPUT_DIR = Path("artifacts/calibration_phase8")
 DEFAULT_PHASE9_CONFIG_PATH = Path("configs/ood_policy_v1_3.yaml")
 DEFAULT_PHASE9_OUTPUT_DIR = Path("artifacts/ood_policy_phase9")
+DEFAULT_PHASE10_CONFIG_PATH = Path("configs/retrieval_v1_3.yaml")
+DEFAULT_PHASE10_OUTPUT_DIR = Path("artifacts/retrieval_phase10")
+DEFAULT_PHASE10_INDEX_DIR = Path("artifacts/retrieval_phase10/index_v2_full")
 
 
 def _cmd_train_dense(args: argparse.Namespace) -> int:
@@ -2446,14 +2450,872 @@ def _cmd_policy_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_retrieval_build_index(args: argparse.Namespace) -> int:
+    from toolselect.retrieval import (
+        RetrievalError,
+        build_retrieval_index,
+        build_tool_documents,
+        save_retrieval_index,
+    )
+
+    try:
+        catalog = load_catalog(args.catalog)
+        emb = None
+        spec_hash = None
+        model_id = None
+        revision = None
+        if not args.lexical_only:
+            import numpy as np
+
+            emb_cfg = load_embedding_config(args.embedding_config).model_copy(
+                update={"local_files_only": args.local_files_only}
+            )
+            encoder = FrozenMiniLMEncoder(emb_cfg)
+            _tids, docs = build_tool_documents(
+                catalog, args.strategy, active_only=not args.include_inactive
+            )
+            enc_res = encoder.encode_texts(docs)
+            emb = np.asarray(enc_res, dtype=np.float32)
+            spec_hash = emb_cfg.spec_hash()
+            model_id = emb_cfg.model_id
+            revision = emb_cfg.revision
+        idx = build_retrieval_index(
+            catalog,
+            strategy=args.strategy,
+            tool_embeddings=emb,
+            encoder_spec_hash=spec_hash,
+            encoder_model_id=model_id,
+            encoder_revision=revision,
+            active_only=not args.include_inactive,
+        )
+        manifest = save_retrieval_index(idx, args.out_dir)
+    except (CatalogError, EncoderError, RetrievalError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(manifest, indent=2, sort_keys=True))
+    else:
+        print(
+            f"Built retrieval index at {args.out_dir} "
+            f"(tools={manifest['tool_count']}, strategy={manifest['representation_strategy']}, "
+            f"has_embeddings={manifest['has_embeddings']}, "
+            f"checksum={manifest['manifest_checksum'][:12]}...)"
+        )
+    return 0
+
+
+def _cmd_retrieval_inspect_index(args: argparse.Namespace) -> int:
+    from toolselect.retrieval import RetrievalError, load_retrieval_index
+
+    try:
+        idx = load_retrieval_index(args.index_dir)
+    except RetrievalError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    summary = {
+        "schema_version": idx.schema_version,
+        "catalog_id": idx.catalog_id,
+        "catalog_version": idx.catalog_version,
+        "catalog_hash": idx.catalog_hash,
+        "representation_strategy": idx.representation_strategy,
+        "tool_count": len(idx.tool_ids),
+        "active_only": idx.active_only,
+        "has_embeddings": idx.tool_embeddings is not None,
+        "embedding_dim": int(idx.tool_embeddings.shape[1])
+        if idx.tool_embeddings is not None
+        else None,
+        "encoder_spec_hash": idx.encoder_spec_hash,
+        "is_overlay": idx.is_overlay,
+        "scores_are_probabilities": False,
+        "execution_authorized": False,
+    }
+    if args.json:
+        print(json.dumps(summary, indent=2, sort_keys=True))
+    else:
+        for k, v in summary.items():
+            print(f"{k}: {v}")
+    return 0
+
+
+def _cmd_retrieval_search(args: argparse.Namespace) -> int:
+    from toolselect.phase10_experiments import predict_with_retrieval_pipeline
+    from toolselect.retrieval import RetrievalError
+
+    try:
+        result = predict_with_retrieval_pipeline(
+            args.text,
+            index_dir=args.index_dir,
+            catalog_path=args.catalog,
+            embeddings_config_path=args.embedding_config,
+            method=args.method,
+            top_k=args.top_k,
+            local_files_only=args.local_files_only,
+            overlay_path=args.overlay,
+        )
+    except (CatalogError, EncoderError, RetrievalError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(f"Pipeline: {result['pipeline']} (execution_authorized=False)")
+        for item in result["candidates"]:
+            print(f"  {item['rank']:>2}. {item['tool_id']:<34} score={item['score']:.4f}")
+    return 0
+
+
+def _cmd_retrieval_train_ranker(args: argparse.Namespace) -> int:
+    from toolselect.phase10_experiments import load_phase10_config, run_phase10_experiments
+    from toolselect.retrieval import RetrievalError
+
+    try:
+        cfg = load_phase10_config(args.config)
+        comp = run_phase10_experiments(cfg, local_files_only=args.local_files_only)
+    except (CatalogError, DatasetError, EncoderError, FeatureCacheError, RetrievalError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(comp, indent=2, sort_keys=True))
+    else:
+        print(
+            f"Completed Phase 10 suite '{comp['suite_name']}' in {comp['duration_seconds']:.2f}s "
+            f"(RSS={comp['rss_mib']:.1f} MiB). Saved to {cfg.output_dir}/phase10_comparison.json"
+        )
+    return 0
+
+
+def _cmd_retrieval_compare(args: argparse.Namespace) -> int:
+    comp_path = Path(args.output_dir) / "phase10_comparison.json"
+    if not comp_path.is_file():
+        print(f"Error: Phase 10 comparison file not found: {comp_path}", file=sys.stderr)
+        return 1
+    comp = json.loads(comp_path.read_text(encoding="utf-8"))
+    if args.json:
+        print(json.dumps(comp, indent=2, sort_keys=True))
+        return 0
+
+    print(f"=== Phase 10 Retrieval Comparison ({comp['dataset_version']}) ===")
+    print(f"{'Method':<26} {'R@1':>7} {'R@3':>7} {'R@5':>7} {'R@10':>7} {'MRR':>7} {'nDCG@5':>7}")
+    for m, d in comp["retrieval_baselines_dev"].items():
+        ov = d["overall"]
+        print(
+            f"{m:<26} {ov['recall_at_1']:>7.4f} {ov['recall_at_3']:>7.4f} "
+            f"{ov['recall_at_5']:>7.4f} {ov['recall_at_10']:>7.4f} "
+            f"{ov['mrr']:>7.4f} {ov['ndcg_at_5']:>7.4f}"
+        )
+    print("\n=== Learned Rankers (dev, top-10 candidate reranking) ===")
+    print(f"{'Ranker':<26} {'CV MRR':>7} {'R@1':>7} {'R@3':>7} {'R@5':>7} {'MRR':>7} {'nDCG@5':>7}")
+    for name, info in comp["learned_rankers"].items():
+        ov = info["dev"]
+        print(
+            f"{name:<26} {info['training']['cv_mrr_mean']:>7.4f} "
+            f"{ov['recall_at_1']:>7.4f} {ov['recall_at_3']:>7.4f} "
+            f"{ov['recall_at_5']:>7.4f} {ov['mrr']:>7.4f} {ov['ndcg_at_5']:>7.4f}"
+        )
+    print("\n=== Unseen-Tool 5-Fold Holdout (zero-shot / desc-only) ===")
+    for name, ov in comp["unseen_tool_holdout_5fold"]["summary"].items():
+        print(
+            f"{name:<26} R@1={ov['recall_at_1']:.4f} R@3={ov['recall_at_3']:.4f} "
+            f"R@5={ov['recall_at_5']:.4f} MRR={ov['mrr']:.4f}"
+        )
+    return 0
+
+
+def _cmd_retrieval_catalog_overlay(args: argparse.Namespace) -> int:
+    from toolselect.retrieval import (
+        DynamicCatalogRegistry,
+        RetrievalError,
+        load_retrieval_index,
+        save_retrieval_index,
+    )
+
+    try:
+        base_cat = load_catalog(args.catalog)
+        ov_path = Path(args.overlay)
+        if ov_path.is_file():
+            registry = DynamicCatalogRegistry.load_overlay(base_cat, ov_path)
+        else:
+            registry = DynamicCatalogRegistry(base_cat)
+
+        if args.action == "register":
+            if not args.tool_json:
+                raise RetrievalError("--tool-json is required for action=register.")
+            data = json.loads(Path(args.tool_json).read_text(encoding="utf-8"))
+            registry.register_tool(data)
+        elif args.action == "update":
+            if not args.tool_id or not args.tool_json:
+                raise RetrievalError("--tool-id and --tool-json are required for action=update.")
+            updates = json.loads(Path(args.tool_json).read_text(encoding="utf-8"))
+            registry.update_tool(args.tool_id, updates)
+        elif args.action == "disable":
+            if not args.tool_id:
+                raise RetrievalError("--tool-id is required for action=disable.")
+            registry.disable_tool(args.tool_id, reason=args.reason or "disabled_via_cli")
+        elif args.action == "enable":
+            if not args.tool_id:
+                raise RetrievalError("--tool-id is required for action=enable.")
+            registry.enable_tool(args.tool_id)
+        elif args.action == "remove":
+            if not args.tool_id:
+                raise RetrievalError("--tool-id is required for action=remove.")
+            registry.remove_tool(args.tool_id)
+        else:
+            raise RetrievalError(f"Unsupported overlay action: {args.action!r}")
+
+        registry.save_overlay(ov_path)
+        stats: dict[str, Any] = {
+            "action": args.action,
+            "overlay_path": str(ov_path),
+            "overlay_hash": registry.overlay_hash(),
+            "added_tools": sorted(registry.overlay.added_tools),
+            "updated_tools": sorted(registry.overlay.updated_tools),
+            "disabled_tools": sorted(registry.overlay.disabled_tools),
+            "removed_tools": list(registry.overlay.removed_tools),
+            "execution_authorized": False,
+        }
+        if args.index_dir and args.out_index_dir:
+            prev_idx = load_retrieval_index(args.index_dir)
+            encode_fn = None
+            if prev_idx.tool_embeddings is not None:
+                import numpy as np
+
+                emb_cfg = load_embedding_config(args.embedding_config).model_copy(
+                    update={"local_files_only": args.local_files_only}
+                )
+                encoder = FrozenMiniLMEncoder(emb_cfg)
+
+                def encode_fn(docs: list[str]) -> Any:
+                    return np.asarray(encoder.encode_texts(list(docs)), dtype=np.float32)
+
+            updated_idx, inc_stats = registry.incremental_update_index(
+                prev_idx, encode_fn=encode_fn
+            )
+            save_retrieval_index(updated_idx, args.out_index_dir)
+            stats["index_update"] = inc_stats
+    except (CatalogError, EncoderError, RetrievalError, json.JSONDecodeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(stats, indent=2, sort_keys=True))
+    return 0
+
+
+def _cmd_retrieval_predict(args: argparse.Namespace) -> int:
+    from toolselect.phase10_experiments import predict_with_retrieval_pipeline
+    from toolselect.retrieval import RetrievalError
+
+    try:
+        result = predict_with_retrieval_pipeline(
+            args.text,
+            index_dir=args.index_dir,
+            catalog_path=args.catalog,
+            embeddings_config_path=args.embedding_config,
+            ranker_dir=args.ranker_dir,
+            method=args.method,
+            top_k=args.top_k,
+            local_files_only=args.local_files_only,
+            overlay_path=args.overlay,
+        )
+    except (CatalogError, EncoderError, RetrievalError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(result, indent=2, sort_keys=True))
+    else:
+        print(
+            f"Pipeline: {result['pipeline']} | scores_are_probabilities=False | "
+            "execution_authorized=False"
+        )
+        for item in result["candidates"]:
+            print(f"  {item['rank']:>2}. {item['tool_id']:<34} score={item['score']:.4f}")
+    return 0
+
+
+def _cmd_retrieval_benchmark(args: argparse.Namespace) -> int:
+    from toolselect.phase10_experiments import benchmark_retrieval_pipeline
+    from toolselect.retrieval import RetrievalError
+
+    try:
+        report = benchmark_retrieval_pipeline(
+            index_dir=args.index_dir,
+            catalog_path=args.catalog,
+            embeddings_config_path=args.embedding_config,
+            ranker_dir=args.ranker_dir,
+            method=args.method,
+            runs=args.runs,
+            warmup=args.warmup,
+            local_files_only=args.local_files_only,
+        )
+    except (CatalogError, EncoderError, RetrievalError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 11 — Structured Argument Extraction & Schema Validation CLI
+# ---------------------------------------------------------------------------
+
+DEFAULT_PHASE11_OUT_DIR = Path("artifacts/extraction_phase11")
+DEFAULT_PHASE11_TAGGER_DIR = Path("artifacts/extraction_phase11/slot_tagger")
+DEFAULT_PHASE9_POLICY_FILE = Path("artifacts/ood_policy_phase9/svm_wordchar_c1_hinge/policy.json")
+
+
+def _parse_reference_datetime(raw: str | None) -> Any:
+    if not raw:
+        return None
+    from datetime import datetime
+
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"Invalid --reference-datetime {raw!r}: {exc}") from exc
+
+
+def _cmd_extract_args(args: argparse.Namespace) -> int:
+    from toolselect.extraction import extract_and_normalize_arguments
+    from toolselect.slot_tagger import WeakSlotTagger
+
+    try:
+        catalog = load_catalog(args.catalog)
+        tool = catalog.get_tool(args.tool_id)
+        ref_dt = _parse_reference_datetime(args.reference_datetime)
+        if args.tagger_dir:
+            tagger = WeakSlotTagger.load(args.tagger_dir)
+            result = tagger.extract(args.text, tool)
+        else:
+            result = extract_and_normalize_arguments(
+                args.text,
+                tool,
+                reference_datetime=ref_dt,
+            )
+    except (CatalogError, KeyError, RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(result.model_dump(mode="json"), indent=2, sort_keys=True))
+    else:
+        print(
+            f"Tool: {result.tool_id} | method={result.extraction_method} | "
+            f"status={result.status.value} | execution_authorized={result.execution_authorized}"
+        )
+        print(f"Normalized arguments: {json.dumps(result.normalized_arguments, sort_keys=True)}")
+        if result.missing_fields:
+            print(f"Missing required: {', '.join(result.missing_fields)}")
+        if result.missing_any_of:
+            print(f"Missing anyOf: {result.missing_any_of}")
+        if result.conflicts:
+            print(f"Conflicts: {[c.model_dump() for c in result.conflicts]}")
+        if result.unsupported_mentions:
+            print(f"Unsupported mentions: {[u.model_dump() for u in result.unsupported_mentions]}")
+        for q in result.clarification_questions:
+            print(f"  ? {q}")
+    return 0
+
+
+def _cmd_validate_args(args: argparse.Namespace) -> int:
+    from toolselect.validation import validate_arguments_against_schema
+
+    try:
+        catalog = load_catalog(args.catalog)
+        tool = catalog.get_tool(args.tool_id)
+        payload = json.loads(args.arguments_json)
+        if not isinstance(payload, dict):
+            raise ValueError("--arguments-json must decode to a JSON object.")
+        res = validate_arguments_against_schema(tool, payload)
+    except (CatalogError, KeyError, json.JSONDecodeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(res.model_dump(mode="json"), indent=2, sort_keys=True))
+    else:
+        print(
+            f"Tool: {res.tool_id} | is_valid={res.is_valid} | "
+            f"is_execution_ready={res.is_execution_ready} | "
+            f"execution_authorized={res.execution_authorized}"
+        )
+        for iss in res.issues:
+            print(f"  - [{iss.code}] {iss.path}: {iss.message}")
+    return 0 if res.is_valid else 2
+
+
+def _cmd_inspect_tool_requirements(args: argparse.Namespace) -> int:
+    from toolselect.validation import inspect_tool_requirements
+
+    try:
+        catalog = load_catalog(args.catalog)
+        tool = catalog.get_tool(args.tool_id)
+        info = inspect_tool_requirements(tool)
+    except (CatalogError, KeyError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(info, indent=2, sort_keys=True))
+    else:
+        print(
+            f"{info['tool_id']} ({info['name']}) | domain={info['domain']} | "
+            f"risk={info['risk_level']} | confirmation={info['confirmation_policy']}"
+        )
+        print(f"Required: {info['required']} | anyOf: {info['any_of']}")
+        for f in info["fields"]:
+            req_tag = "REQUIRED" if f["required"] else "optional"
+            extra = []
+            if f["format"]:
+                extra.append(f"format={f['format']}")
+            if f["pattern"]:
+                extra.append(f"pattern={f['pattern']}")
+            if f["enum"]:
+                extra.append(f"enum={f['enum']}")
+            suffix = f" ({', '.join(extra)})" if extra else ""
+            print(f"  - {f['name']}: {f['type']} [{req_tag}]{suffix}")
+    return 0
+
+
+def _cmd_train_extractor(args: argparse.Namespace) -> int:
+    from toolselect.phase11_experiments import run_phase11_suite
+
+    try:
+        comp = run_phase11_suite(
+            dataset_path=args.dataset,
+            catalog_path=args.catalog,
+            split_manifest_path=args.splits,
+            policy_path=args.policy_artifact,
+            out_dir=args.out_dir,
+        )
+    except (CatalogError, RuntimeError, ValueError, OSError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(comp, indent=2, sort_keys=True))
+    else:
+        out_file = Path(args.out_dir) / "phase11_comparison.json"
+        print(
+            f"Completed Phase 11 suite in {comp['duration_seconds']:.2f}s "
+            f"(RSS={comp['rss_mib']:.1f} MiB). Saved to {out_file}"
+        )
+    return 0
+
+
+def _cmd_evaluate_extractor(args: argparse.Namespace) -> int:
+    comp_path = Path(args.out_dir) / "phase11_comparison.json"
+    if not comp_path.is_file():
+        print(f"Error: Phase 11 comparison file not found: {comp_path}", file=sys.stderr)
+        return 1
+    comp = json.loads(comp_path.read_text(encoding="utf-8"))
+    key = args.method
+    oracle = comp.get("oracle_tool_dev", {}).get(key)
+    e2e = comp.get("end_to_end_dev_phase9_policy", {}).get(key)
+    if oracle is None:
+        print(f"Error: Method {key!r} not found in {comp_path}", file=sys.stderr)
+        return 1
+    payload = {"method": key, "oracle_tool_dev": oracle, "end_to_end_dev_phase9_policy": e2e}
+    if args.json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"=== {key} (oracle-tool dev) ===")
+        for k in (
+            "precision",
+            "recall",
+            "f1",
+            "complete_arg_set_exact_match",
+            "required_arg_recovery_rate",
+            "missing_arg_detection_accuracy",
+            "schema_validation_success_rate",
+            "unsupported_or_fabricated_arg_rate",
+            "incorrectly_accepted_missing_arg_sets",
+            "clarification_accuracy",
+        ):
+            print(f"  {k}: {oracle[k]}")
+    return 0
+
+
+def _cmd_compare_extractors(args: argparse.Namespace) -> int:
+    comp_path = Path(args.out_dir) / "phase11_comparison.json"
+    if not comp_path.is_file():
+        print(f"Error: Phase 11 comparison file not found: {comp_path}", file=sys.stderr)
+        return 1
+    comp = json.loads(comp_path.read_text(encoding="utf-8"))
+    if args.json:
+        print(json.dumps(comp, indent=2, sort_keys=True))
+        return 0
+    print("=== Phase 11 Oracle-Tool Comparison (dataset-v1.3-draft dev) ===")
+    print(f"{'Method':<26} {'P':>7} {'R':>7} {'F1':>7} {'EM':>7} {'MissAcc':>8} {'ValOK':>7}")
+    for m, st in sorted(comp.get("oracle_tool_dev", {}).items()):
+        print(
+            f"{m:<26} {st['precision']:>7.4f} {st['recall']:>7.4f} {st['f1']:>7.4f} "
+            f"{st['complete_arg_set_exact_match']:>7.4f} "
+            f"{st['missing_arg_detection_accuracy']:>8.4f} "
+            f"{st['schema_validation_success_rate']:>7.4f}"
+        )
+    return 0
+
+
+def _cmd_predict_proposal(args: argparse.Namespace) -> int:
+    from toolselect.pipeline import predict_unified_proposal
+
+    try:
+        catalog = load_catalog(args.catalog)
+        ref_dt = _parse_reference_datetime(args.reference_datetime)
+        proposal = predict_unified_proposal(
+            args.text,
+            policy_artifact_path=args.policy_artifact,
+            catalog=catalog,
+            reference_datetime=ref_dt,
+            slot_tagger_dir=args.tagger_dir,
+            local_files_only=args.local_files_only,
+        )
+    except (CatalogError, RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(proposal.model_dump(mode="json"), indent=2, sort_keys=True))
+    else:
+        print(
+            f"Decision: {proposal.decision_type.value} | tool={proposal.selected_tool} | "
+            f"status={proposal.proposal_status} | "
+            f"extraction_performed={proposal.extraction_performed} | "
+            f"execution_authorized={proposal.execution_authorized}"
+        )
+        print(f"Routing reason: [{proposal.routing_reason_code}] {proposal.routing_reason_detail}")
+        if proposal.extraction is not None:
+            args_str = json.dumps(proposal.extraction.normalized_arguments, sort_keys=True)
+            print(f"Extracted args: {args_str}")
+        for q in proposal.clarification_questions:
+            print(f"  ? {q}")
+    return 0
+
+
+def _cmd_benchmark_extractor(args: argparse.Namespace) -> int:
+    from toolselect.phase11_experiments import benchmark_extractors
+    from toolselect.slot_tagger import WeakSlotTagger
+
+    try:
+        catalog = load_catalog(args.catalog)
+        tagger = WeakSlotTagger.load(args.tagger_dir) if args.tagger_dir else None
+        report = benchmark_extractors(catalog, tagger, runs=args.runs)
+    except (CatalogError, RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# Phase 12 — Synthetic Enterprise Sandbox, Auth, Confirmation & Audit CLI
+# ---------------------------------------------------------------------------
+
+
+def _cmd_sandbox_init(args: argparse.Namespace) -> int:
+    from toolselect.sandbox_db import check_db_integrity, initialize_sandbox
+
+    try:
+        db, counts = initialize_sandbox(args.db, seed=not args.no_seed)
+        integrity = check_db_integrity(db)
+        db.close()
+    except (OSError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    payload = {
+        "db_path": str(args.db),
+        "schema_version": integrity["schema_version"],
+        "integrity_ok": integrity["integrity_ok"],
+        "foreign_keys_ok": integrity["foreign_keys_ok"],
+        "table_counts": counts,
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(
+            f"Initialized sandbox DB at {args.db} "
+            f"(schema_v={payload['schema_version']}, "
+            f"integrity_ok={payload['integrity_ok']}, "
+            f"orders={counts.get('orders', 0)}, invoices={counts.get('invoices', 0)}, "
+            f"tickets={counts.get('tickets', 0)})"
+        )
+    return 0
+
+
+def _cmd_sandbox_reset(args: argparse.Namespace) -> int:
+    from toolselect.sandbox_db import initialize_sandbox
+
+    if not args.confirm_reset:
+        print(
+            "Error: destructive sandbox reset requires explicit --confirm-reset flag.",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        db, counts = initialize_sandbox(
+            args.db, seed=not args.no_seed, reset=True, confirm_reset=True
+        )
+        db.close()
+    except (OSError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    payload = {"db_path": str(args.db), "reset": True, "table_counts": counts}
+    if args.json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(f"Reset and re-seeded sandbox DB at {args.db}.")
+    return 0
+
+
+def _cmd_sandbox_inspect(args: argparse.Namespace) -> int:
+    from toolselect.sandbox_db import (
+        SandboxDatabase,
+        check_db_integrity,
+        list_sandbox_entities,
+    )
+
+    try:
+        with SandboxDatabase(args.db) as db:
+            if args.entity:
+                rows = list_sandbox_entities(
+                    db, args.entity, sandbox_id=args.sandbox_id, limit=args.limit
+                )
+                payload: dict[str, Any] = {
+                    "sandbox_id": args.sandbox_id,
+                    "entity": args.entity,
+                    "count": len(rows),
+                    "rows": rows,
+                }
+            else:
+                payload = {
+                    "db_path": str(args.db),
+                    "integrity": check_db_integrity(db),
+                    "table_counts": db.table_counts(),
+                }
+    except (OSError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    elif args.entity:
+        print(f"{args.entity} in {args.sandbox_id} ({payload['count']} rows):")
+        for row in payload["rows"]:
+            print(f"  {json.dumps(row, sort_keys=True)}")
+    else:
+        print(f"Sandbox DB: {args.db} (schema_v={payload['integrity']['schema_version']})")
+        for tbl, cnt in sorted(payload["table_counts"].items()):
+            print(f"  {tbl:<26} {cnt}")
+    return 0
+
+
+def _cmd_sandbox_plan(args: argparse.Namespace) -> int:
+    from toolselect.execution_types import ActorContext
+    from toolselect.sandbox_db import initialize_sandbox
+    from toolselect.sandbox_executor import SandboxExecutor
+
+    try:
+        parsed_args = json.loads(args.arguments_json)
+        catalog = load_catalog(args.catalog)
+        actor = ActorContext.for_role(args.actor_id, args.role, sandbox_id=args.sandbox_id)
+        db, _ = initialize_sandbox(args.db, seed=True)
+        try:
+            executor = SandboxExecutor(db, catalog)
+            plan = executor.create_execution_plan(args.tool_id, parsed_args, actor)
+        finally:
+            db.close()
+    except (CatalogError, json.JSONDecodeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(plan.model_dump(mode="json"), indent=2, sort_keys=True))
+    else:
+        print(
+            f"Plan {plan.correlation_id}: tool={plan.tool_id} | "
+            f"eligible={plan.eligible_for_execution} | "
+            f"confirm_required={plan.confirmation_required} | "
+            f"auth={plan.auth.reason_code}"
+        )
+        print(f"  payload_hash: {plan.payload_hash}")
+        for eff in plan.expected_side_effects:
+            print(f"  side_effect: {eff}")
+    return 0
+
+
+def _cmd_sandbox_execute(args: argparse.Namespace) -> int:
+    from toolselect.execution_types import ActorContext
+    from toolselect.sandbox_db import initialize_sandbox
+    from toolselect.sandbox_executor import SandboxExecutor
+
+    try:
+        parsed_args = json.loads(args.arguments_json)
+        catalog = load_catalog(args.catalog)
+        actor = ActorContext.for_role(args.actor_id, args.role, sandbox_id=args.sandbox_id)
+        db, _ = initialize_sandbox(args.db, seed=True)
+        try:
+            executor = SandboxExecutor(db, catalog)
+            result = executor.execute_tool(
+                args.tool_id,
+                parsed_args,
+                actor,
+                dry_run=args.dry_run,
+                confirmation_id=args.confirmation_id,
+                idempotency_key=args.idempotency_key,
+            )
+        finally:
+            db.close()
+    except (CatalogError, json.JSONDecodeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(result.model_dump(mode="json"), indent=2, sort_keys=True))
+    else:
+        print(
+            f"[{result.status.value}] tool={result.tool_id} | dry_run={result.dry_run} | "
+            f"replay={result.idempotent_replay} | auth={result.permission_decision} | "
+            f"confirm={result.confirmation_status} | ms={result.duration_ms:.2f}"
+        )
+        print(f"  {result.message}")
+        if result.confirmation_request is not None:
+            print(f"  confirmation_id: {result.confirmation_request.confirmation_id}")
+            print(f"  expires_at:      {result.confirmation_request.expires_at}")
+    return 0
+
+
+def _cmd_sandbox_audit(args: argparse.Namespace) -> int:
+    from toolselect.sandbox_db import SandboxDatabase
+    from toolselect.sandbox_executor import query_audit_log
+
+    try:
+        with SandboxDatabase(args.db) as db:
+            records = query_audit_log(
+                db,
+                sandbox_id=args.sandbox_id,
+                actor_id=args.actor_id,
+                tool_id=args.tool_id,
+                execution_status=args.status,
+                limit=args.limit,
+            )
+    except (OSError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(
+            json.dumps(
+                [r.model_dump(mode="json") for r in records],
+                indent=2,
+                sort_keys=True,
+            )
+        )
+    else:
+        print(f"Audit log ({len(records)} records):")
+        for r in records:
+            print(
+                f"  {r.created_at} | {r.execution_status:<24} | {r.actor_id:<10} | "
+                f"{r.tool_id!s:<32} | dry={r.dry_run} | replay={r.idempotent_replay} | "
+                f"{r.duration_ms:.2f}ms"
+            )
+    return 0
+
+
+def _cmd_sandbox_benchmark(args: argparse.Namespace) -> int:
+    from toolselect.execution_types import ActorContext
+    from toolselect.sandbox_db import initialize_sandbox
+    from toolselect.sandbox_executor import SandboxExecutor, benchmark_execution
+
+    try:
+        catalog = load_catalog(args.catalog)
+        actor = ActorContext.for_role("bench_admin", "admin", sandbox_id=args.sandbox_id)
+        db, _ = initialize_sandbox(args.db, seed=True)
+        try:
+            executor = SandboxExecutor(db, catalog)
+            report = benchmark_execution(executor, actor=actor, runs=args.runs, warmup=args.warmup)
+        finally:
+            db.close()
+    except (CatalogError, OSError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0
+
+
+def _cmd_execute_request(args: argparse.Namespace) -> int:
+    from toolselect.execution_types import ActorContext
+    from toolselect.pipeline import predict_unified_proposal
+    from toolselect.sandbox_db import initialize_sandbox
+    from toolselect.sandbox_executor import SandboxExecutor
+
+    try:
+        catalog = load_catalog(args.catalog)
+        ref_dt = _parse_reference_datetime(args.reference_datetime)
+        proposal = predict_unified_proposal(
+            args.text,
+            policy_artifact_path=args.policy_artifact,
+            catalog=catalog,
+            reference_datetime=ref_dt,
+            slot_tagger_dir=args.tagger_dir,
+            local_files_only=args.local_files_only,
+        )
+        actor = ActorContext.for_role(args.actor_id, args.role, sandbox_id=args.sandbox_id)
+        db, _ = initialize_sandbox(args.db, seed=True)
+        try:
+            executor = SandboxExecutor(db, catalog)
+            result = executor.execute_proposal(
+                proposal,
+                actor,
+                dry_run=args.dry_run,
+                confirmation_id=args.confirmation_id,
+                idempotency_key=args.idempotency_key,
+            )
+        finally:
+            db.close()
+    except (CatalogError, RuntimeError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    payload = {
+        "proposal": proposal.model_dump(mode="json"),
+        "execution": result.model_dump(mode="json"),
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(
+            f"Proposal: {proposal.decision_type.value} | tool={proposal.selected_tool} | "
+            f"status={proposal.proposal_status}"
+        )
+        print(
+            f"Execution: {result.status.value} | dry_run={result.dry_run} | "
+            f"auth={result.permission_decision} | confirm={result.confirmation_status}"
+        )
+        print(f"  {result.message}")
+        if result.confirmation_request is not None:
+            print(f"  confirmation_id: {result.confirmation_request.confirmation_id}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
         prog="toolselect",
         description=(
             "ToolSelect — CPU-first, trainable tool selection and routing engine "
-            "(Phases 1-9: catalog v2, frozen dataset-v1.3-draft, baselines, "
-            "frozen embeddings, dense/neural models, calibration & OOD/abstention policy)."
+            "(Phases 0-15: catalog v2, frozen dataset-v1.3-draft, baselines, "
+            "frozen embeddings, dense/neural models, calibration, OOD policy, "
+            "retrieval, argument extraction, SQLite synthetic sandbox, FastAPI service, "
+            "runtime optimization & frozen final evaluation)."
         ),
     )
     parser.add_argument(
@@ -3034,6 +3896,316 @@ def build_parser() -> argparse.ArgumentParser:
     pol_bench.add_argument("--local-files-only", action="store_true")
     pol_bench.add_argument("--json", action="store_true", help="Emit JSON output.")
     pol_bench.set_defaults(handler=_cmd_policy_benchmark)
+
+    ret_build = subparsers.add_parser(
+        "retrieval-build-index",
+        help="Build and save a versioned, checksum-verified Phase 10 tool retrieval index.",
+    )
+    ret_build.add_argument("--catalog", default="catalog/tools_v2.json")
+    ret_build.add_argument("--out-dir", default=str(DEFAULT_PHASE10_INDEX_DIR))
+    ret_build.add_argument(
+        "--strategy",
+        default="full_catalog",
+        choices=["id_name_desc", "structured_core", "full_catalog", "full_with_examples"],
+    )
+    ret_build.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    ret_build.add_argument("--lexical-only", action="store_true")
+    ret_build.add_argument("--include-inactive", action="store_true")
+    ret_build.add_argument("--local-files-only", action="store_true")
+    ret_build.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ret_build.set_defaults(handler=_cmd_retrieval_build_index)
+
+    ret_insp = subparsers.add_parser(
+        "retrieval-inspect-index",
+        help="Verify checksums and inspect a saved Phase 10 retrieval index.",
+    )
+    ret_insp.add_argument("--index-dir", default=str(DEFAULT_PHASE10_INDEX_DIR))
+    ret_insp.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ret_insp.set_defaults(handler=_cmd_retrieval_inspect_index)
+
+    ret_search = subparsers.add_parser(
+        "retrieval-search",
+        help="Run lexical, semantic, or hybrid tool retrieval for a text query.",
+    )
+    ret_search.add_argument("--text", required=True)
+    ret_search.add_argument("--index-dir", default=str(DEFAULT_PHASE10_INDEX_DIR))
+    ret_search.add_argument("--catalog", default="catalog/tools_v2.json")
+    ret_search.add_argument("--overlay", default=None)
+    ret_search.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    ret_search.add_argument(
+        "--method",
+        default="rrf_lexical_semantic",
+        choices=[
+            "keyword",
+            "tfidf_word",
+            "tfidf_char",
+            "tfidf_wordchar",
+            "bm25",
+            "minilm_dense",
+            "hybrid_linear",
+            "rrf_lexical_semantic",
+        ],
+    )
+    ret_search.add_argument("--top-k", type=int, default=5)
+    ret_search.add_argument("--local-files-only", action="store_true")
+    ret_search.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ret_search.set_defaults(handler=_cmd_retrieval_search)
+
+    ret_train = subparsers.add_parser(
+        "retrieval-train-ranker",
+        help="Run the reproducible Phase 10 retrieval, ranking, unseen-tool & overlay suite.",
+    )
+    ret_train.add_argument("--config", default=str(DEFAULT_PHASE10_CONFIG_PATH))
+    ret_train.add_argument("--local-files-only", action="store_true")
+    ret_train.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ret_train.set_defaults(handler=_cmd_retrieval_train_ranker)
+
+    ret_cmp = subparsers.add_parser(
+        "retrieval-compare",
+        help="Display Phase 10 retrieval, ranker, and unseen-tool comparison tables.",
+    )
+    ret_cmp.add_argument("--output-dir", default=str(DEFAULT_PHASE10_OUTPUT_DIR))
+    ret_cmp.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ret_cmp.set_defaults(handler=_cmd_retrieval_compare)
+
+    ret_ov = subparsers.add_parser(
+        "retrieval-catalog-overlay",
+        help="Register, update, disable, enable, or remove tools in an isolated overlay.",
+    )
+    ret_ov.add_argument(
+        "--action",
+        required=True,
+        choices=["register", "update", "disable", "enable", "remove"],
+    )
+    ret_ov.add_argument("--catalog", default="catalog/tools_v2.json")
+    ret_ov.add_argument("--overlay", required=True)
+    ret_ov.add_argument("--tool-id", default=None)
+    ret_ov.add_argument("--tool-json", default=None)
+    ret_ov.add_argument("--reason", default=None)
+    ret_ov.add_argument("--index-dir", default=None)
+    ret_ov.add_argument("--out-index-dir", default=None)
+    ret_ov.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    ret_ov.add_argument("--local-files-only", action="store_true")
+    ret_ov.set_defaults(handler=_cmd_retrieval_catalog_overlay)
+
+    ret_pred = subparsers.add_parser(
+        "retrieval-predict",
+        help="Run combined retrieval and optional description-only learned ranking on text.",
+    )
+    ret_pred.add_argument("--text", required=True)
+    ret_pred.add_argument("--index-dir", default=str(DEFAULT_PHASE10_INDEX_DIR))
+    ret_pred.add_argument("--ranker-dir", default=None)
+    ret_pred.add_argument("--catalog", default="catalog/tools_v2.json")
+    ret_pred.add_argument("--overlay", default=None)
+    ret_pred.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    ret_pred.add_argument("--method", default="rrf_lexical_semantic")
+    ret_pred.add_argument("--top-k", type=int, default=5)
+    ret_pred.add_argument("--local-files-only", action="store_true")
+    ret_pred.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ret_pred.set_defaults(handler=_cmd_retrieval_predict)
+
+    ret_bench = subparsers.add_parser(
+        "retrieval-benchmark",
+        help="Benchmark warm in-memory retrieval/rerank latency and artifact sizes.",
+    )
+    ret_bench.add_argument("--index-dir", default=str(DEFAULT_PHASE10_INDEX_DIR))
+    ret_bench.add_argument("--ranker-dir", default=None)
+    ret_bench.add_argument("--catalog", default="catalog/tools_v2.json")
+    ret_bench.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    ret_bench.add_argument("--method", default="rrf_lexical_semantic")
+    ret_bench.add_argument("--runs", type=int, default=20)
+    ret_bench.add_argument("--warmup", type=int, default=3)
+    ret_bench.add_argument("--local-files-only", action="store_true")
+    ret_bench.set_defaults(handler=_cmd_retrieval_benchmark)
+
+    # Phase 11 subcommands
+    ext_p = subparsers.add_parser(
+        "extract-args",
+        help="Extract, normalize, and validate structured arguments for a known tool.",
+    )
+    ext_p.add_argument("--tool-id", required=True)
+    ext_p.add_argument("--text", required=True)
+    ext_p.add_argument("--catalog", default="catalog/tools_v2.json")
+    ext_p.add_argument("--reference-datetime", default=None)
+    ext_p.add_argument("--tagger-dir", default=None)
+    ext_p.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ext_p.set_defaults(handler=_cmd_extract_args)
+
+    val_p = subparsers.add_parser(
+        "validate-args",
+        help="Validate a JSON argument object strictly against a tool schema.",
+    )
+    val_p.add_argument("--tool-id", required=True)
+    val_p.add_argument("--arguments-json", required=True)
+    val_p.add_argument("--catalog", default="catalog/tools_v2.json")
+    val_p.add_argument("--json", action="store_true", help="Emit JSON output.")
+    val_p.set_defaults(handler=_cmd_validate_args)
+
+    req_p = subparsers.add_parser(
+        "inspect-tool-requirements",
+        help="Inspect required, conditional (anyOf), and optional schema constraints.",
+    )
+    req_p.add_argument("--tool-id", required=True)
+    req_p.add_argument("--catalog", default="catalog/tools_v2.json")
+    req_p.add_argument("--json", action="store_true", help="Emit JSON output.")
+    req_p.set_defaults(handler=_cmd_inspect_tool_requirements)
+
+    tr_ext = subparsers.add_parser(
+        "train-extractor",
+        help="Train the weak BIO slot tagger and run full Phase 11 evaluation suite.",
+    )
+    tr_ext.add_argument("--dataset", default="data/v1_3_draft/dataset_v1_3_draft.jsonl")
+    tr_ext.add_argument("--catalog", default="catalog/tools_v2.json")
+    tr_ext.add_argument(
+        "--splits", default="data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json"
+    )
+    tr_ext.add_argument("--policy-artifact", default=str(DEFAULT_PHASE9_POLICY_FILE))
+    tr_ext.add_argument("--out-dir", default=str(DEFAULT_PHASE11_OUT_DIR))
+    tr_ext.add_argument("--json", action="store_true", help="Emit JSON output.")
+    tr_ext.set_defaults(handler=_cmd_train_extractor)
+
+    ev_ext = subparsers.add_parser(
+        "evaluate-extractor",
+        help="Display saved Phase 11 evaluation metrics for one extraction method.",
+    )
+    ev_ext.add_argument(
+        "--method",
+        default="deterministic_schema_v1",
+        choices=["deterministic_schema_v1", "weak_bio_logreg"],
+    )
+    ev_ext.add_argument("--out-dir", default=str(DEFAULT_PHASE11_OUT_DIR))
+    ev_ext.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ev_ext.set_defaults(handler=_cmd_evaluate_extractor)
+
+    cmp_ext = subparsers.add_parser(
+        "compare-extractors",
+        help="Compare deterministic and learned argument extraction methods.",
+    )
+    cmp_ext.add_argument("--out-dir", default=str(DEFAULT_PHASE11_OUT_DIR))
+    cmp_ext.add_argument("--json", action="store_true", help="Emit JSON output.")
+    cmp_ext.set_defaults(handler=_cmd_compare_extractors)
+
+    prop_p = subparsers.add_parser(
+        "predict-proposal",
+        help="Run unified Phases 9-11 routing + extraction + validation proposal pipeline.",
+    )
+    prop_p.add_argument("--text", required=True)
+    prop_p.add_argument("--policy-artifact", default=str(DEFAULT_PHASE9_POLICY_FILE))
+    prop_p.add_argument("--catalog", default="catalog/tools_v2.json")
+    prop_p.add_argument("--reference-datetime", default=None)
+    prop_p.add_argument("--tagger-dir", default=None)
+    prop_p.add_argument("--local-files-only", action="store_true")
+    prop_p.add_argument("--json", action="store_true", help="Emit JSON output.")
+    prop_p.set_defaults(handler=_cmd_predict_proposal)
+
+    bench_ext = subparsers.add_parser(
+        "benchmark-extractor",
+        help="Benchmark warm CPU latency of argument extraction methods.",
+    )
+    bench_ext.add_argument("--catalog", default="catalog/tools_v2.json")
+    bench_ext.add_argument("--tagger-dir", default=None)
+    bench_ext.add_argument("--runs", type=int, default=100)
+    bench_ext.set_defaults(handler=_cmd_benchmark_extractor)
+
+    # Phase 12 — Synthetic Enterprise Sandbox
+    sb_default = "artifacts/sandbox/toolselect_sandbox.sqlite3"
+    sb_init = subparsers.add_parser(
+        "sandbox-init", help="Initialize and seed the SQLite synthetic enterprise sandbox."
+    )
+    sb_init.add_argument("--db", default=sb_default)
+    sb_init.add_argument("--no-seed", action="store_true")
+    sb_init.add_argument("--json", action="store_true")
+    sb_init.set_defaults(handler=_cmd_sandbox_init)
+
+    sb_reset = subparsers.add_parser(
+        "sandbox-reset", help="Reset and re-seed the sandbox DB (requires --confirm-reset)."
+    )
+    sb_reset.add_argument("--db", default=sb_default)
+    sb_reset.add_argument("--confirm-reset", action="store_true")
+    sb_reset.add_argument("--no-seed", action="store_true")
+    sb_reset.add_argument("--json", action="store_true")
+    sb_reset.set_defaults(handler=_cmd_sandbox_reset)
+
+    sb_insp = subparsers.add_parser(
+        "sandbox-inspect", help="Inspect sandbox table counts or entities in a tenant."
+    )
+    sb_insp.add_argument("--db", default=sb_default)
+    sb_insp.add_argument("--sandbox-id", default="sandbox_acme")
+    sb_insp.add_argument("--entity", default=None)
+    sb_insp.add_argument("--limit", type=int, default=25)
+    sb_insp.add_argument("--json", action="store_true")
+    sb_insp.set_defaults(handler=_cmd_sandbox_inspect)
+
+    sb_plan = subparsers.add_parser(
+        "sandbox-plan", help="Create a validated, authorization-checked execution plan."
+    )
+    sb_plan.add_argument("--db", default=sb_default)
+    sb_plan.add_argument("--catalog", default="catalog/tools_v2.json")
+    sb_plan.add_argument("--tool-id", required=True)
+    sb_plan.add_argument("--arguments-json", required=True)
+    sb_plan.add_argument("--actor-id", default="admin_01")
+    sb_plan.add_argument("--role", default="admin")
+    sb_plan.add_argument("--sandbox-id", default="sandbox_acme")
+    sb_plan.add_argument("--json", action="store_true")
+    sb_plan.set_defaults(handler=_cmd_sandbox_plan)
+
+    sb_exec = subparsers.add_parser(
+        "sandbox-execute", help="Execute or dry-run a tool call inside the SQLite sandbox."
+    )
+    sb_exec.add_argument("--db", default=sb_default)
+    sb_exec.add_argument("--catalog", default="catalog/tools_v2.json")
+    sb_exec.add_argument("--tool-id", required=True)
+    sb_exec.add_argument("--arguments-json", required=True)
+    sb_exec.add_argument("--actor-id", default="admin_01")
+    sb_exec.add_argument("--role", default="admin")
+    sb_exec.add_argument("--sandbox-id", default="sandbox_acme")
+    sb_exec.add_argument("--dry-run", action="store_true")
+    sb_exec.add_argument("--confirmation-id", default=None)
+    sb_exec.add_argument("--idempotency-key", default=None)
+    sb_exec.add_argument("--json", action="store_true")
+    sb_exec.set_defaults(handler=_cmd_sandbox_execute)
+
+    sb_audit = subparsers.add_parser(
+        "sandbox-audit", help="Inspect and filter the persistent sandbox execution audit log."
+    )
+    sb_audit.add_argument("--db", default=sb_default)
+    sb_audit.add_argument("--sandbox-id", default=None)
+    sb_audit.add_argument("--actor-id", default=None)
+    sb_audit.add_argument("--tool-id", default=None)
+    sb_audit.add_argument("--status", default=None)
+    sb_audit.add_argument("--limit", type=int, default=50)
+    sb_audit.add_argument("--json", action="store_true")
+    sb_audit.set_defaults(handler=_cmd_sandbox_audit)
+
+    sb_bench = subparsers.add_parser(
+        "sandbox-benchmark", help="Benchmark SQLite sandbox execution latency."
+    )
+    sb_bench.add_argument("--db", default=sb_default)
+    sb_bench.add_argument("--catalog", default="catalog/tools_v2.json")
+    sb_bench.add_argument("--sandbox-id", default="sandbox_acme")
+    sb_bench.add_argument("--runs", type=int, default=30)
+    sb_bench.add_argument("--warmup", type=int, default=5)
+    sb_bench.set_defaults(handler=_cmd_sandbox_benchmark)
+
+    exec_req = subparsers.add_parser(
+        "execute-request",
+        help="Run full Phases 9-12 pipeline from natural-language request to audited execution.",
+    )
+    exec_req.add_argument("--text", required=True)
+    exec_req.add_argument("--db", default=sb_default)
+    exec_req.add_argument("--catalog", default="catalog/tools_v2.json")
+    exec_req.add_argument("--policy-artifact", default=str(DEFAULT_PHASE9_POLICY_FILE))
+    exec_req.add_argument("--reference-datetime", default=None)
+    exec_req.add_argument("--tagger-dir", default=None)
+    exec_req.add_argument("--actor-id", default="admin_01")
+    exec_req.add_argument("--role", default="admin")
+    exec_req.add_argument("--sandbox-id", default="sandbox_acme")
+    exec_req.add_argument("--dry-run", action="store_true")
+    exec_req.add_argument("--confirmation-id", default=None)
+    exec_req.add_argument("--idempotency-key", default=None)
+    exec_req.add_argument("--local-files-only", action="store_true")
+    exec_req.add_argument("--json", action="store_true")
+    exec_req.set_defaults(handler=_cmd_execute_request)
 
     return parser
 
