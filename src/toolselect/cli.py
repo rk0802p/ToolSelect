@@ -95,13 +95,13 @@ from toolselect.splits import (
 DEFAULT_CONFIG_PATH = Path("configs/project.yaml")
 DEFAULT_DATASET_BUILD_CONFIG_PATH = Path("configs/dataset_v1.yaml")
 
-# Current authoritative defaults (Phase 5.3 & Phase 6: catalog v2 + dataset-v1.2-draft)
-DEFAULT_BASELINE_CONFIG_PATH = Path("configs/baselines_v1_2.yaml")
-DEFAULT_DATASET_PATH = Path("data/v1_2_draft/dataset_v1_2_draft.jsonl")
-DEFAULT_SPLIT_MANIFEST_PATH = Path("data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json")
-DEFAULT_REVIEW_BATCH_DIR = Path("data/v1_2_draft/review_batches")
-DEFAULT_REVIEW_LEDGER_PATH = Path("data/v1_2_draft/review_ledger.jsonl")
-DEFAULT_EXPERIMENTS_DIR = Path("artifacts/experiments_v1_2")
+# Current authoritative defaults (Phase 5.4 frozen provisional v1.3 + catalog v2)
+DEFAULT_BASELINE_CONFIG_PATH = Path("configs/baselines_v1_3.yaml")
+DEFAULT_DATASET_PATH = Path("data/v1_3_draft/dataset_v1_3_draft.jsonl")
+DEFAULT_SPLIT_MANIFEST_PATH = Path("data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json")
+DEFAULT_REVIEW_BATCH_DIR = Path("data/v1_3_draft/review_batches")
+DEFAULT_REVIEW_LEDGER_PATH = Path("data/v1_3_draft/review_ledger.jsonl")
+DEFAULT_EXPERIMENTS_DIR = Path("artifacts/experiments_v1_3")
 DEFAULT_EMBEDDINGS_DIR = Path("artifacts/embeddings")
 
 # Preserved historical artifact paths (explicitly separated from current defaults)
@@ -120,6 +120,12 @@ DEFAULT_HISTORICAL_V1_1_REVIEW_BATCH_PATH = Path(
     "data/v1_1_draft/review_batches/v1_1_dev_batch_01.json"
 )
 DEFAULT_HISTORICAL_V1_1_EXPERIMENTS_DIR = Path("artifacts/experiments_v1_1")
+DEFAULT_HISTORICAL_V1_2_BASELINE_CONFIG_PATH = Path("configs/baselines_v1_2.yaml")
+DEFAULT_HISTORICAL_V1_2_DATASET_PATH = Path("data/v1_2_draft/dataset_v1_2_draft.jsonl")
+DEFAULT_HISTORICAL_V1_2_SPLIT_PATH = Path(
+    "data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json"
+)
+DEFAULT_HISTORICAL_V1_2_EXPERIMENTS_DIR = Path("artifacts/experiments_v1_2")
 DEFAULT_HISTORICAL_PILOT_EXPERIMENTS_DIR = Path("artifacts/experiments")
 
 # Backward-compatible aliases (prefer explicit constants above)
@@ -185,14 +191,14 @@ def collect_runtime_info() -> dict[str, Any]:
         "machine": platform.machine(),
         "cpu_count_logical": os.cpu_count(),
         "current_catalog": "catalog/tools_v2.json",
-        "current_dataset": "dataset-v1.2-draft (unreviewed)",
-        "current_split_manifest": "data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json",
-        "current_baselines_config": "configs/baselines_v1_2.yaml",
+        "current_dataset": "dataset-v1.3-draft (frozen provisional, unreviewed)",
+        "current_split_manifest": "data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json",
+        "current_baselines_config": "configs/baselines_v1_3.yaml",
         "current_embeddings_config": "configs/embeddings_minilm_l6_v2.yaml",
         "phase_status": (
-            "Phase 5.3 remediated dataset + Phase 6 frozen embeddings "
-            "(dataset-v1.2-draft + catalog/tools_v2.json, human review pending, "
-            "Phase 7 training not started)"
+            "Phase 5.4 frozen provisional dataset + Phase 6 frozen embeddings "
+            "(dataset-v1.3-draft + catalog/tools_v2.json, human review pending, "
+            "frozen for Phases 7-10)"
         ),
     }
 

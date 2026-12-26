@@ -1,0 +1,104 @@
+{
+  "dataset_version": "dataset-v1.3-draft",
+  "schema_version": "1.1.0",
+  "status": "frozen_provisional_experimental_phases_7_to_10",
+  "parent_dataset_version": "dataset-v1.2-draft",
+  "parent_dataset_hash": "2ebb8a48b88ffd6cef0692abd5abaa706c4b8629ef65e9b702f6410a9a339a0d",
+  "parent_split_manifest_hash": "d0a3ec21ef114f29f3aec556e382555698af5f30cfe64e2a79f25b016e57310c",
+  "dataset_hash": "708fb7509088ea619b79a49ba241416de02a801a6932023c3ca003ef41d82f1a",
+  "dataset_file_sha256": "c63d57f4127ee681d9904de2250c506609e448ab00f20e30750614b2c79afb1c",
+  "dataset_bytes": 7071101,
+  "split_manifest_hash": "6a7217cbea15cf2495e92bdaf250089edeea7843c644730aad9d5abd5d897ea1",
+  "catalog_id": "toolselect-enterprise-ops",
+  "catalog_version": "2.0.0",
+  "catalog_hash": "f71daf4031baf149875cd85dcacf2c3650ed1779d56666a523619a615e03ca7b",
+  "audit_summary": {
+    "total_records": 6215,
+    "non_test_audited": 5580,
+    "sealed_test_excluded_and_unmodified": 635,
+    "sealed_test_needs_review_quarantined": 9,
+    "modified_records": 35,
+    "rejected_false_positives_reverted": [
+      "v1p_ex_000282",
+      "v1p_ex_000297"
+    ],
+    "quarantine_candidates_retained": 84,
+    "modified_by_split": {
+      "calibration": 9,
+      "policy": 2,
+      "train": 24
+    },
+    "label_transitions": {
+      "ambiguous -> missing_arguments": 1,
+      "missing_arguments -> missing_arguments": 1,
+      "single_tool -> missing_arguments": 30,
+      "single_tool -> single_tool": 3
+    },
+    "sidecar_metadata_records": 357,
+    "review_coverage_disclosure": {
+      "record_level_single_session_read_plus_deterministic": 1211,
+      "family_level_single_session_read_plus_record_deterministic": 4369,
+      "separate_session_cross_audited": 92,
+      "deterministic_checks_only_note": "All 5,580 non-test records received deterministic validation; 1,211 received record-level single-session rubric review; 4,369 received family-level review; 92 received separate-session AI cross-audit (35 applied corrections + 2 reverted false positives + 55 prior quarantine candidates)."
+    },
+    "human_verified_individual_records": 0,
+    "human_authored_records": 0
+  },
+  "leakage_checks": {
+    "exact_duplicates": 0,
+    "normalized_duplicates": 0,
+    "near_dup_078_cross_split_same_label": 0,
+    "near_dup_078_cross_split_conflicting_label": 0,
+    "note": "Aggregate counts only; zero sealed test IDs or texts included.",
+    "contrast_groups_spanning_splits": 0,
+    "template_families_spanning_splits": 0,
+    "test_historically_exposed": 0,
+    "schema_validation_errors": 0,
+    "split_verification_errors": 0
+  },
+  "before_label_type_counts": {
+    "ambiguous": 350,
+    "missing_arguments": 670,
+    "multi_intent": 266,
+    "no_tool": 300,
+    "single_tool": 3956,
+    "unsupported": 673
+  },
+  "after_label_type_counts": {
+    "ambiguous": 349,
+    "missing_arguments": 701,
+    "multi_intent": 266,
+    "no_tool": 300,
+    "single_tool": 3926,
+    "unsupported": 673
+  },
+  "review_status_counts": {
+    "needs_review": 148,
+    "unreviewed": 6067
+  },
+  "readiness": {
+    "routing_readiness": {
+      "total_records": 6215,
+      "supported_records": 4627,
+      "single_tool_records": 3926,
+      "missing_arguments_records": 701,
+      "non_supported_records": 1588,
+      "covered_tool_count": 30,
+      "human_reviewed_records": 0,
+      "needs_review_records": 148,
+      "unreviewed_records": 6067,
+      "status": "ready_for_provisional_routing_experiments"
+    },
+    "argument_extraction_readiness": {
+      "complete": 423,
+      "partial_args": 111,
+      "unannotated_args": 4093,
+      "not_applicable": 1588,
+      "unspecified": 0,
+      "annotated_records_validated": 534,
+      "argument_schema_error_count": 0,
+      "argument_schema_errors_sample": [],
+      "note": "unannotated_args indicates expected_arguments has not been annotated yet; it is NOT equivalent to missing_arguments in the user request."
+    }
+  }
+}

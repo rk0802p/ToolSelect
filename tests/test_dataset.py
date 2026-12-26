@@ -426,10 +426,10 @@ def test_cli_dataset_commands_and_bundled_catalog_default(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
-    # Default commands target current dataset-v1.2-draft + catalog/tools_v2.json
+    # Default commands target current frozen dataset-v1.3-draft + catalog/tools_v2.json
     assert main(["validate-dataset", "--require-all-tools", "--json"]) == 0
     cur_out = json.loads(capsys.readouterr().out)
-    assert cur_out["dataset_versions"] == ["dataset-v1.2-draft"]
+    assert cur_out["dataset_versions"] == ["dataset-v1.3-draft"]
     assert cur_out["catalog_version"] == "2.0.0"
 
     # Historical pilot requires explicit --catalog catalog/tools_v1.json

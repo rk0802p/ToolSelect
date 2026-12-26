@@ -1,0 +1,7 @@
+{
+  "exact_duplicates": 0,
+  "normalized_duplicates": 0,
+  "near_dup_078_cross_split_same_label": 0,
+  "near_dup_078_cross_split_conflicting_label": 0,
+  "note": "Aggregate counts only; zero sealed test IDs or texts included."
+}

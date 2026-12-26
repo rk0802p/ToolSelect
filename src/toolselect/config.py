@@ -52,12 +52,17 @@ class PathsConfig(BaseModel):
     catalog_file: str = Field(default="catalog/tools_v2.json")
     historical_v1_catalog_file: str = Field(default="catalog/tools_v1.json")
     data_dir: str = Field(default="data")
-    current_dataset_file: str = Field(default="data/v1_2_draft/dataset_v1_2_draft.jsonl")
-    current_splits_dir: str = Field(default="data/v1_2_draft/splits")
+    current_dataset_file: str = Field(default="data/v1_3_draft/dataset_v1_3_draft.jsonl")
+    current_splits_dir: str = Field(default="data/v1_3_draft/splits")
     current_split_manifest: str = Field(
+        default="data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json"
+    )
+    current_baselines_config_file: str = Field(default="configs/baselines_v1_3.yaml")
+    historical_v1_2_dataset_file: str = Field(default="data/v1_2_draft/dataset_v1_2_draft.jsonl")
+    historical_v1_2_split_manifest: str = Field(
         default="data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json"
     )
-    current_baselines_config_file: str = Field(default="configs/baselines_v1_2.yaml")
+    historical_v1_2_experiments_dir: str = Field(default="artifacts/experiments_v1_2")
     historical_v1_1_dataset_file: str = Field(default="data/v1_1_draft/dataset_v1_1_draft.jsonl")
     historical_v1_1_split_manifest: str = Field(
         default="data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json"
@@ -66,7 +71,7 @@ class PathsConfig(BaseModel):
     pilot_dataset_file: str = Field(default="data/pilot/pilot_v0_1.jsonl")
     pilot_splits_dir: str = Field(default="data/pilot/splits")
     artifacts_dir: str = Field(default="artifacts")
-    experiments_dir: str = Field(default="artifacts/experiments_v1_2")
+    experiments_dir: str = Field(default="artifacts/experiments_v1_3")
     historical_pilot_experiments_dir: str = Field(default="artifacts/experiments")
     embeddings_dir: str = Field(default="artifacts/embeddings")
     embeddings_config_file: str = Field(default="configs/embeddings_minilm_l6_v2.yaml")
@@ -80,6 +85,9 @@ class PathsConfig(BaseModel):
         "current_splits_dir",
         "current_split_manifest",
         "current_baselines_config_file",
+        "historical_v1_2_dataset_file",
+        "historical_v1_2_split_manifest",
+        "historical_v1_2_experiments_dir",
         "historical_v1_1_dataset_file",
         "historical_v1_1_split_manifest",
         "historical_v1_1_experiments_dir",

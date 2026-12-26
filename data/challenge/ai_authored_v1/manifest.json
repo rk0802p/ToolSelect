@@ -1,0 +1,164 @@
+{
+  "manifest_version": "1.0.0",
+  "challenge_set_id": "toolselect-ai-authored-challenge-v1",
+  "status": "frozen_ai_authored_synthetic_challenge_set",
+  "author_kind": "ai_authored_challenge",
+  "human_authored_count": 0,
+  "disclosure": "Policy-informed, AI-authored synthetic challenge set (NOT an independent human-authored benchmark). Isolated from training, dev, calibration, policy, test, and Phase 7 model/hyperparameter selection. Policy notes, annotation metadata, and expected labels must be excluded from model inputs.",
+  "policy_exposure_disclosure": {
+    "author_notes_records_citing_policy": 12,
+    "author_notes_policy_tokens_total": 13,
+    "generator_comment_lines_citing_policy": [
+      {
+        "line": 612,
+        "tokens": [
+          "P-MIXED"
+        ]
+      }
+    ],
+    "total_textual_policy_mentions": 14,
+    "zero_policy_exposure": false
+  },
+  "catalog_id": "toolselect-enterprise-ops",
+  "catalog_version": "2.0.0",
+  "catalog_hash": "f71daf4031baf149875cd85dcacf2c3650ed1779d56666a523619a615e03ca7b",
+  "record_count": 240,
+  "data_file_path": "data/challenge/ai_authored_v1/ai_authored_challenge_v1.jsonl",
+  "data_file_sha256": "eb624d8003b5d79f668dfce8297bf00312a968f7ffdfffd6c31b0ae3f66aa73e",
+  "data_file_tracked": false,
+  "label_type_counts": {
+    "single_tool": 126,
+    "missing_arguments": 32,
+    "unsupported": 31,
+    "ambiguous": 23,
+    "multi_intent": 14,
+    "no_tool": 14
+  },
+  "difficulty_counts": {
+    "standard": 131,
+    "hard_negative": 51,
+    "noisy": 23,
+    "adversarial": 4,
+    "near_ood": 19,
+    "far_ood": 12
+  },
+  "domain_counts": {
+    "commerce": 32,
+    "communication": 34,
+    "documents": 32,
+    "finance": 35,
+    "projects": 30,
+    "support": 31,
+    "multi_domain": 20,
+    "out_of_domain": 12,
+    "none": 14
+  },
+  "single_tool_covered_count": 30,
+  "validation_error_count": 0,
+  "validation_warning_count": 5,
+  "validation_warnings_summary": "5 accurate ambiguous schema-feasibility warnings on aich_0190, aich_0196, aich_0205 (x2), and aich_0206; all reflect realistic underspecified requests.",
+  "raw_snake_case_enum_summary": {
+    "catalog_v2_occurrences": 1,
+    "on_call_occurrences": 0,
+    "note": "Only aich_0114 retains raw 'tier_3' due to spaced-enum limitation in remediate_v1_2.has_bare_on_call()."
+  },
+  "lexical_overlap_vs_non_test": {
+    "char4_078_exact": 0,
+    "char4_078_normalized": 0,
+    "char4_078_near_dup": 0,
+    "char4_070_near_dup": 0,
+    "token_norm_060": 0,
+    "token_raw_060": 21
+  },
+  "semantic_embedding_overlap_vs_train_dev": {
+    "encoder_model_id": "sentence-transformers/all-MiniLM-L6-v2",
+    "encoder_revision": "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+    "reference_splits": [
+      "train",
+      "dev"
+    ],
+    "reference_count": 4321,
+    "target_count": 240,
+    "calibration_policy_test_checked_for_embeddings": false,
+    "note": "Only cached train+dev embeddings were queried; sealed calibration, policy, and test embeddings were not extracted or queried.",
+    "cosine_min": 0.2837,
+    "cosine_median": 0.6721,
+    "cosine_p95": 0.8465,
+    "cosine_max": 0.9479,
+    "count_ge_threshold": {
+      "0.80": 25,
+      "0.85": 11,
+      "0.90": 3,
+      "0.95": 0
+    },
+    "internal_pair_count_ge_threshold": {
+      "0.80": 2,
+      "0.85": 0,
+      "0.90": 0,
+      "0.95": 0
+    },
+    "top_closest_pairs": [
+      {
+        "challenge_id": "aich_0193",
+        "max_cosine": 0.9479,
+        "ref_id": "v1_004586",
+        "ref_split": "dev"
+      },
+      {
+        "challenge_id": "aich_0232",
+        "max_cosine": 0.9127,
+        "ref_id": "v1_005114",
+        "ref_split": "train"
+      },
+      {
+        "challenge_id": "aich_0186",
+        "max_cosine": 0.9073,
+        "ref_id": "v1p_ex_000680",
+        "ref_split": "train"
+      },
+      {
+        "challenge_id": "aich_0145",
+        "max_cosine": 0.891,
+        "ref_id": "v1_000283",
+        "ref_split": "train"
+      },
+      {
+        "challenge_id": "aich_0188",
+        "max_cosine": 0.8866,
+        "ref_id": "v1p_ex_000716",
+        "ref_split": "train"
+      },
+      {
+        "challenge_id": "aich_0085",
+        "max_cosine": 0.881,
+        "ref_id": "v1p_ex_000404",
+        "ref_split": "train"
+      },
+      {
+        "challenge_id": "aich_0150",
+        "max_cosine": 0.8782,
+        "ref_id": "v1p_ex_000417",
+        "ref_split": "train"
+      },
+      {
+        "challenge_id": "aich_0126",
+        "max_cosine": 0.8778,
+        "ref_id": "v1p_ex_000018",
+        "ref_split": "train"
+      },
+      {
+        "challenge_id": "aich_0063",
+        "max_cosine": 0.8729,
+        "ref_id": "v1_002146",
+        "ref_split": "dev"
+      },
+      {
+        "challenge_id": "aich_0131",
+        "max_cosine": 0.8711,
+        "ref_id": "v1p_ex_000077",
+        "ref_split": "train"
+      }
+    ]
+  },
+  "gold_access_policy": "Isolated from training, dev, calibration, policy, test, and Phase 7 architecture/hyperparameter selection. Strip all fields except 'text' (and 'context' if non-null) before passing to any model."
+}

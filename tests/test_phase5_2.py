@@ -47,13 +47,13 @@ V1_2_SPLIT_PATH = (
 # ---------------------------------------------------------------------------
 # Defaults & catalog compatibility regressions
 # ---------------------------------------------------------------------------
-def test_current_defaults_point_to_v1_2_and_v2_catalog(
+def test_current_defaults_point_to_v1_3_and_v2_catalog(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    assert DEFAULT_DATASET_PATH.as_posix() == "data/v1_2_draft/dataset_v1_2_draft.jsonl"
+    assert DEFAULT_DATASET_PATH.as_posix() == "data/v1_3_draft/dataset_v1_3_draft.jsonl"
     assert (
         DEFAULT_SPLIT_MANIFEST_PATH.as_posix()
-        == "data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json"
+        == "data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json"
     )
     assert main(["validate-catalog", "--json"]) == 0
     cat_out = json.loads(capsys.readouterr().out)

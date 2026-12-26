@@ -1,0 +1,2287 @@
+# Phase 5.4 Approved Remediation Configuration (`dataset-v1.2-draft` -> `dataset-v1.3-draft`)
+#
+# Self-contained declarative config (no dependency on local gitignored audit scratch files).
+# FREEZE STATUS: Provisional experimental dataset for Phases 7-10.
+#
+# IMPORTANT PROVENANCE DISCLOSURE:
+# - Zero genuine human-authored or human-verified records exist in this dataset.
+# - The 35 approved amendments come from single-session rubric review + separate-session
+#   AI cross-audit (`provenance: multi_agent_review`, `human_verified: false`).
+# - All 84 `quarantine_candidate` non-test records are RETAINED unmodified (no speculative
+#   removal or retroactive reference-clock assumptions).
+# - The 2 previously rejected false positives (`v1p_ex_000282`, `v1p_ex_000297`) are
+#   explicitly guarded against modification.
+# - Zero sealed `test` records are referenced or modified semantically.
+
+source_dataset_path: data/v1_2_draft/dataset_v1_2_draft.jsonl
+source_split_manifest_path: data/v1_2_draft/splits/dataset_v1_2_draft_5way_seed42.json
+source_sidecar_path: data/v1_2_draft/sidecar_metadata.jsonl
+catalog_path: catalog/tools_v2.json
+output_dir: data/v1_3_draft
+target_dataset_version: dataset-v1.3-draft
+schema_version: 1.1.0
+freeze_status: frozen_provisional_experimental_phases_7_to_10
+sealed_test_policy: preserve_unmodified
+expected_source_dataset_hash: 2ebb8a48b88ffd6cef0692abd5abaa706c4b8629ef65e9b702f6410a9a339a0d
+expected_source_split_hash: d0a3ec21ef114f29f3aec556e382555698af5f30cfe64e2a79f25b016e57310c
+expected_catalog_hash: f71daf4031baf149875cd85dcacf2c3650ed1779d56666a523619a615e03ca7b
+rejected_false_positive_ids:
+- v1p_ex_000282
+- v1p_ex_000297
+quarantine_candidate_ids_retained:
+- v1_000690
+- v1_000695
+- v1_000707
+- v1_000715
+- v1_000717
+- v1_000727
+- v1_000733
+- v1_000763
+- v1_000797
+- v1_000805
+- v1_000809
+- v1_000817
+- v1_000822
+- v1_000824
+- v1_000826
+- v1_000850
+- v1_000860
+- v1_000871
+- v1_000886
+- v1_000890
+- v1_001031
+- v1_001034
+- v1_001119
+- v1_001130
+- v1_001172
+- v1_001173
+- v1_001187
+- v1_001195
+- v1_001203
+- v1_001218
+- v1_001224
+- v1_001243
+- v1_001253
+- v1_001259
+- v1_001304
+- v1_001308
+- v1_001856
+- v1_001937
+- v1_002526
+- v1_002540
+- v1_002596
+- v1_002598
+- v1_002611
+- v1_002624
+- v1_002628
+- v1_002686
+- v1_002713
+- v1_002738
+- v1_002739
+- v1_003103
+- v1_003262
+- v1_003323
+- v1_003333
+- v1_003339
+- v1_003345
+- v1_003349
+- v1_003363
+- v1_003396
+- v1_003411
+- v1_003736
+- v1_003741
+- v1_003749
+- v1_003758
+- v1_003765
+- v1_003767
+- v1_003793
+- v1_003813
+- v1_003833
+- v1_003859
+- v1_003867
+- v1_003870
+- v1_003893
+- v1_003902
+- v1_003930
+- v1_003944
+- v1_003961
+- v1_003969
+- v1_003977
+- v1_003985
+- v1_003993
+- v1_003997
+- v1_004002
+- v1_004020
+- v1_004161
+approved_amendments:
+- example_id: v1_000926
+  split: train
+  template_family_id: tpl:communication.draft_email:2
+  request_sha256: 5c499e552cf389947799389db92a27187b46518e096416a358ab207c5f6bcdbf
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:2: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000933
+  split: calibration
+  template_family_id: tpl:communication.draft_email:8
+  request_sha256: 0c023311371b181f6be4982a6a77f8bfe4906c825a891276224cf0056e354f24
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:8: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - direct
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - direct
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000941
+  split: train
+  template_family_id: tpl:communication.draft_email:13
+  request_sha256: 73a654f2135712b1789f34b265e891af25e8cd33f68704df594f71ed8e996860
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:13: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000944
+  split: train
+  template_family_id: tpl:communication.draft_email:2
+  request_sha256: 66a79c94b9f788807c85f81cdb5266c1997994c24bb5af16c812373ecdebb35c
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:2: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000952
+  split: train
+  template_family_id: tpl:communication.draft_email:11
+  request_sha256: 24e663952f6d4af79c0457fffd339bbc6f7f8986d3c1912fabbcb0da30e99683
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:11: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000955
+  split: calibration
+  template_family_id: tpl:communication.draft_email:8
+  request_sha256: 59e1bf5f23224fbf87dd387ff6edb03aeae7366879ea88be3ab1870c30560556
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:8: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - direct
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - direct
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000963
+  split: train
+  template_family_id: tpl:communication.draft_email:11
+  request_sha256: 066a9ba92db73eefa171ef6f918879d3e6c170c57e20c46213f79e0f255e3513
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:11: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000967
+  split: train
+  template_family_id: tpl:communication.draft_email:11
+  request_sha256: 7869cce6ebbdc6512b9c9f8112bcf66b3ffe5948493b0768f256480ceb2f8f1a
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:11: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000970
+  split: train
+  template_family_id: tpl:communication.draft_email:11
+  request_sha256: 3b596072cb764238f4c1326f596a448c40dceee69a1e63e0d72f55e69471728a
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:11: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000977
+  split: train
+  template_family_id: tpl:communication.draft_email:13
+  request_sha256: 35c8e9c92511cefaf006dd509c29eb3bf96ca53f88a2533e4533aaea7f2585f6
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:13: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000978
+  split: calibration
+  template_family_id: tpl:communication.draft_email:8
+  request_sha256: 0727b65b0c5c55f8104aafc8ea11f019516644161a37b628883b4aecfe7e1eaf
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:8: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - direct
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - direct
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000979
+  split: train
+  template_family_id: tpl:communication.draft_email:13
+  request_sha256: 2ccea3df3858534b825a804d7e3d7f0173e2a14bafbc2761874c19526649c1c4
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:13: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000988
+  split: train
+  template_family_id: tpl:communication.draft_email:2
+  request_sha256: 3d158b40bf5c518fdb25be92176d7d605bfee1f3854d7c0c0058e8c31f71b0ab
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:2: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000991
+  split: train
+  template_family_id: tpl:communication.draft_email:13
+  request_sha256: a6df3359a160d6d8572710ddc7b7cda2d26b3ff78dd4346dfd1c5e4d472c5661
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:13: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000992
+  split: train
+  template_family_id: tpl:communication.draft_email:2
+  request_sha256: 7f8e8ffba1d971fb1aef3a68f99f5f1cc3978bcfeb2bcc2a901741af12baf72e
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:2: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000995
+  split: train
+  template_family_id: tpl:communication.draft_email:2
+  request_sha256: 5f594f824cc93b825d035feb9742893499ea3f5cb8dc73028e97392d3965027d
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:2: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000997
+  split: train
+  template_family_id: tpl:communication.draft_email:11
+  request_sha256: 2c37e69e5b30ac82c8410b998fed97a58e67dc7105cd34022e46caaef1f21e10
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:11: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000998
+  split: train
+  template_family_id: tpl:communication.draft_email:13
+  request_sha256: 3fd0b3f0fc98156d32db8099e95329f1e124ccfd1cee1793e1659c1e8620c806
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:13: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_000999
+  split: train
+  template_family_id: tpl:communication.draft_email:13
+  request_sha256: 451ece3fc5955b6e56ab22c89c00e10ca7dd6c433a17e10c33add7ae6296aac8
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:13: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_001001
+  split: train
+  template_family_id: tpl:communication.draft_email:11
+  request_sha256: 2028fa37ade3f9e84bdbb14c65137fda16d8f347da5eee37939f810377ac9e83
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:11: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_001002
+  split: calibration
+  template_family_id: tpl:communication.draft_email:8
+  request_sha256: 5821bb08c631bd1e477c1ad121e361cbcfe0cb5a4cf348d53a2836b58fe77156
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:8: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - direct
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - direct
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_001003
+  split: train
+  template_family_id: tpl:communication.draft_email:2
+  request_sha256: aaf4b4d38d66a6a05824cd103a1213b542b4a1d87fab085b5d8a8d6445edc3a3
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:2: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_001005
+  split: train
+  template_family_id: tpl:communication.draft_email:2
+  request_sha256: 81d39e997d38505881c1801d61024ee31f6f4693efedd0f4ae04b6f3ef1a0bad
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:2: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_001011
+  split: train
+  template_family_id: tpl:communication.draft_email:2
+  request_sha256: 55dd91ec981341cb19230d04888d8bbc6963ba5d83c53c54694d2ea5fbc4b8f2
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.draft_email:2: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.draft_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - indirect
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_001341
+  split: calibration
+  template_family_id: tpl:communication.send_email:5
+  request_sha256: 1cbee3223f771965d8cb4d7e8ff0f647331987685f5bf36eae5db2fe7cb5934f
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.send_email:5: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.send_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.send_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_001344
+  split: calibration
+  template_family_id: tpl:communication.send_email:5
+  request_sha256: a77893903ae7949018b055830d5cb5c376c5031fdb65dd842dc8933b4cdd9ba9
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.send_email:5: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.send_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.send_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_001348
+  split: calibration
+  template_family_id: tpl:communication.send_email:5
+  request_sha256: c617db450a11285538f6ffa6f4d9f89c5a03cf2d8fbbca78073e041f1d47f296
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.send_email:5: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.send_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.send_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_001352
+  split: calibration
+  template_family_id: tpl:communication.send_email:5
+  request_sha256: bf9835b9ba9489dff10993d7d180c02040cb04713f48280605b0cb0676562b47
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.send_email:5: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.send_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.send_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_001360
+  split: calibration
+  template_family_id: tpl:communication.send_email:5
+  request_sha256: c87ef67efb2f7c42436a9e26268289987b7a7a97b4bdad112ab67f859d7a9852
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: 'Family tpl:communication.send_email:5: request provides recipient
+    and subject topic only with zero email body text. Consistent with miss:communication.draft_email:0
+    and miss:communication.send_email:0.'
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: communication.send_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.send_email
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: hard_negative
+    slice_tags:
+    - conversational
+    - hard_negative
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''body''])
+      (email body absent; cross-audited across separate sessions).'
+- example_id: v1_002197
+  split: train
+  template_family_id: tpl:finance.flag_billing_dispute:8
+  request_sha256: ec3d5e2f19b053d8f6c4dd8c375223f93b90673cd996ef0c72823d17df38aaf8
+  category: clear_correction
+  confidence_category: high
+  applied_policy: annotation_guidelines_3_6_missing_required_arg
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: Request 'Don't file a support ticket; flag INV-2025-5088 directly
+    as a billing dispute.' supplies reference_id only; both required description and
+    reason_code are absent. Consistent with v1p_ex_000337.
+  changed_fields:
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: finance.flag_billing_dispute
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: finance
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - negation
+    revision: 2
+    review_history_count: 0
+    notes: null
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: finance.flag_billing_dispute
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - description
+    - reason_code
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: finance
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - missing_required_arg
+    - negation
+    revision: 3
+    review_history_count: 1
+    notes: 'autonomous_audit(v1.3): relabeled single_tool -> missing_arguments([''description'',
+      ''reason_code'']) (cross-audited across separate sessions).'
+- example_id: v1p_ex_000063
+  split: policy
+  template_family_id: pilot:grp_commerce_request_refund_rr_02
+  request_sha256: 8ca9cec9b6aa48741c72173851fd20d8628811efddb369acf5b0b301249bcdc2
+  category: policy_based_correction
+  confidence_category: medium
+  applied_policy: P-INVOICE_currency_conflict_analogy
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: Request pairs '$' symbol with conflicting explicit ISO currency
+    code (EUR/GBP/INR). Removed guessed currency from expected_arguments without inventing
+    FX conversion or altering text; flagged needs_review because commerce.request_refund.currency
+    defaults to USD at execution time.
+  changed_fields:
+  - annotation_completeness
+  - annotation_uncertainty
+  - expected_arguments
+  - notes
+  - review_history_count
+  - review_status
+  - revision
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: commerce.request_refund
+    candidate_tools: []
+    expected_arguments:
+      amount: 125.0
+      currency: EUR
+      order_id: ORD-6120
+      reason: returned_unused
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: complete
+    annotation_uncertainty: null
+    domain: commerce
+    difficulty: standard
+    slice_tags:
+    - direct
+    revision: 2
+    review_history_count: 0
+    notes: Imported from pilot-v0.1 split=train.
+  corrected_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: commerce.request_refund
+    candidate_tools: []
+    expected_arguments:
+      amount: 125.0
+      order_id: ORD-6120
+      reason: returned_unused
+    missing_arguments: []
+    review_status: needs_review
+    annotation_completeness: partial_args
+    annotation_uncertainty: Conflicting currency cues ('$' vs explicit ISO code);
+      currency removed from expected_arguments pending clarification (execution default
+      USD risk).
+    domain: commerce
+    difficulty: standard
+    slice_tags:
+    - direct
+    revision: 3
+    review_history_count: 1
+    notes: 'Imported from pilot-v0.1 split=train. | autonomous_audit(v1.3): currency
+      conflict; removed guessed currency and flagged needs_review (cross-audited across
+      separate sessions).'
+- example_id: v1p_ex_000065
+  split: train
+  template_family_id: pilot:grp_commerce_request_refund_rr_04
+  request_sha256: 68e429e27f3ff21693baf97a1bab28afa097e818728ee34c5e5d04f4d6460a40
+  category: policy_based_correction
+  confidence_category: medium
+  applied_policy: P-INVOICE_currency_conflict_analogy
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: Request pairs '$' symbol with conflicting explicit ISO currency
+    code (EUR/GBP/INR). Removed guessed currency from expected_arguments without inventing
+    FX conversion or altering text; flagged needs_review because commerce.request_refund.currency
+    defaults to USD at execution time.
+  changed_fields:
+  - annotation_completeness
+  - annotation_uncertainty
+  - expected_arguments
+  - notes
+  - review_history_count
+  - review_status
+  - revision
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: commerce.request_refund
+    candidate_tools: []
+    expected_arguments:
+      amount: 80.0
+      currency: GBP
+      order_id: ORD-8120
+      reason: defective
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: complete
+    annotation_uncertainty: null
+    domain: commerce
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - negation
+    revision: 2
+    review_history_count: 0
+    notes: Imported from pilot-v0.1 split=train.
+  corrected_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: commerce.request_refund
+    candidate_tools: []
+    expected_arguments:
+      amount: 80.0
+      order_id: ORD-8120
+      reason: defective
+    missing_arguments: []
+    review_status: needs_review
+    annotation_completeness: partial_args
+    annotation_uncertainty: Conflicting currency cues ('$' vs explicit ISO code);
+      currency removed from expected_arguments pending clarification (execution default
+      USD risk).
+    domain: commerce
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - negation
+    revision: 3
+    review_history_count: 1
+    notes: 'Imported from pilot-v0.1 split=train. | autonomous_audit(v1.3): currency
+      conflict; removed guessed currency and flagged needs_review (cross-audited across
+      separate sessions).'
+- example_id: v1p_ex_000068
+  split: train
+  template_family_id: pilot:grp_commerce_request_refund_rr_07
+  request_sha256: 8fda469c22a68c214e1e3cb7352ae0208f90514c09cdcd59278fba7b5a446d99
+  category: policy_based_correction
+  confidence_category: medium
+  applied_policy: P-INVOICE_currency_conflict_analogy
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: Request pairs '$' symbol with conflicting explicit ISO currency
+    code (EUR/GBP/INR). Removed guessed currency from expected_arguments without inventing
+    FX conversion or altering text; flagged needs_review because commerce.request_refund.currency
+    defaults to USD at execution time.
+  changed_fields:
+  - annotation_completeness
+  - annotation_uncertainty
+  - expected_arguments
+  - notes
+  - review_history_count
+  - review_status
+  - revision
+  original_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: commerce.request_refund
+    candidate_tools: []
+    expected_arguments:
+      amount: 210.0
+      currency: INR
+      order_id: ORD-4402
+      reason: returned_unused
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: complete
+    annotation_uncertainty: null
+    domain: commerce
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - negation
+    revision: 2
+    review_history_count: 0
+    notes: Imported from pilot-v0.1 split=train.
+  corrected_annotation:
+    label_type: single_tool
+    routing_decision: route
+    target_tool: commerce.request_refund
+    candidate_tools: []
+    expected_arguments:
+      amount: 210.0
+      order_id: ORD-4402
+      reason: returned_unused
+    missing_arguments: []
+    review_status: needs_review
+    annotation_completeness: partial_args
+    annotation_uncertainty: Conflicting currency cues ('$' vs explicit ISO code);
+      currency removed from expected_arguments pending clarification (execution default
+      USD risk).
+    domain: commerce
+    difficulty: hard_negative
+    slice_tags:
+    - hard_negative
+    - negation
+    revision: 3
+    review_history_count: 1
+    notes: 'Imported from pilot-v0.1 split=train. | autonomous_audit(v1.3): currency
+      conflict; removed guessed currency and flagged needs_review (cross-audited across
+      separate sessions).'
+- example_id: v1p_ex_000200
+  split: train
+  template_family_id: pilot:grp_communication_send_internal_message_sim_m4
+  request_sha256: 32b17e2d45c9dc694f72380fa96cc3e654268ee8a95ba8efeaaeae24afbacfc1
+  category: policy_based_correction
+  confidence_category: high
+  applied_policy: P-CONTENT
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: '''Drop a quick update to the team channel about the latency
+    fix.'' supplies no factual message text; expected_arguments.message=''Latency
+    fix update'' was invented. Per P-CONTENT Option A (matching v1_001490), both message
+    and target are missing.'
+  changed_fields:
+  - expected_arguments
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  original_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.send_internal_message
+    candidate_tools: []
+    expected_arguments:
+      message: Latency fix update
+      target: null
+    missing_arguments:
+    - target
+    review_status: unreviewed
+    annotation_completeness: partial_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: standard
+    slice_tags:
+    - conversational
+    - missing_required_arg
+    revision: 2
+    review_history_count: 0
+    notes: No specific channel name provided. [Imported from pilot-v0.1 split=train.]
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: communication.send_internal_message
+    candidate_tools: []
+    expected_arguments:
+      message: null
+      target: null
+    missing_arguments:
+    - message
+    - target
+    review_status: unreviewed
+    annotation_completeness: partial_args
+    annotation_uncertainty: null
+    domain: communication
+    difficulty: standard
+    slice_tags:
+    - conversational
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'No specific channel name provided. [Imported from pilot-v0.1 split=train.]
+      | autonomous_audit(v1.3, P-CONTENT): removed invented message text and added
+      ''message'' to missing_arguments (cross-audited across separate sessions).'
+- example_id: v1p_ex_000749
+  split: policy
+  template_family_id: pilot:grp_amb_doc_10
+  request_sha256: 16aa129e37d6b4a85dfc6e593499bc075db305a2b67b9f6f3930e476f01b6f92
+  category: policy_based_correction
+  confidence_category: medium
+  applied_policy: P-AMBIG
+  provenance: multi_agent_review
+  human_verified: false
+  separate_session_cross_audited: true
+  shared_rule_list_circular: true
+  relevant_evidence: '''Save our new policy wording.'' has zero positive semantic
+    evidence for documents.archive_document (P-AMBIG Option A requires positive evidence
+    for every candidate). Remaining intent is documents.create_document with missing
+    required body and title.'
+  changed_fields:
+  - annotation_completeness
+  - candidate_tools
+  - label_type
+  - missing_arguments
+  - notes
+  - review_history_count
+  - revision
+  - routing_decision
+  - slice_tags
+  - target_tool
+  original_annotation:
+    label_type: ambiguous
+    routing_decision: clarify
+    target_tool: null
+    candidate_tools:
+    - documents.archive_document
+    - documents.create_document
+    expected_arguments: null
+    missing_arguments: []
+    review_status: unreviewed
+    annotation_completeness: not_applicable
+    annotation_uncertainty: null
+    domain: documents
+    difficulty: standard
+    slice_tags:
+    - underspecified
+    revision: 2
+    review_history_count: 0
+    notes: Imported from pilot-v0.1 split=dev.
+  corrected_annotation:
+    label_type: missing_arguments
+    routing_decision: needs_arguments
+    target_tool: documents.create_document
+    candidate_tools: []
+    expected_arguments: null
+    missing_arguments:
+    - body
+    - title
+    review_status: unreviewed
+    annotation_completeness: unannotated_args
+    annotation_uncertainty: null
+    domain: documents
+    difficulty: standard
+    slice_tags:
+    - missing_required_arg
+    revision: 3
+    review_history_count: 1
+    notes: 'Imported from pilot-v0.1 split=dev. | autonomous_audit(v1.3, P-AMBIG):
+      removed unsupported archive_document candidate; mapped to create_document missing
+      [''body'', ''title''] (cross-audited across separate sessions).'
