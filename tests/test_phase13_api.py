@@ -86,6 +86,10 @@ def test_config_rejects_missing_secrets_and_wildcard_cors(
         )
 
 
+@pytest.mark.skipif(
+    not POLICY_PATH.exists() or not RETRIEVAL_DIR.exists(),
+    reason="Local Phase 9 policy / Phase 10 retrieval artifacts not generated in this environment.",
+)
 def test_health_readiness_meta_and_cors(api_client: TestClient) -> None:
     live = api_client.get("/health/live")
     assert live.status_code == 200
@@ -176,6 +180,10 @@ def test_catalog_endpoints_and_filtering(api_client: TestClient) -> None:
     assert cat_meta.json()["executable_count"] == 30
 
 
+@pytest.mark.skipif(
+    not POLICY_PATH.exists() or not RETRIEVAL_DIR.exists(),
+    reason="Local Phase 9 policy / Phase 10 retrieval artifacts not generated in this environment.",
+)
 def test_inference_endpoints_limits_and_abstention(api_client: TestClient) -> None:
     # Classify supported request
     clf = api_client.post(
@@ -431,6 +439,10 @@ def test_confirmation_lifecycle_idempotency_and_concurrency(api_client: TestClie
     assert api_client.get(f"/api/v1/execution/results/{corr_id}", headers=nw_hdr).status_code == 404
 
 
+@pytest.mark.skipif(
+    not POLICY_PATH.exists() or not RETRIEVAL_DIR.exists(),
+    reason="Local Phase 9 policy / Phase 10 retrieval artifacts not generated in this environment.",
+)
 def test_end_to_end_proposal_execution_and_admin_guards(tmp_path: Path) -> None:
     from toolselect.api import create_app
 

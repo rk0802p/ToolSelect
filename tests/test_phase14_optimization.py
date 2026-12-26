@@ -99,6 +99,10 @@ def test_onnx_manifest_checksum_verification_and_tamper_detection(tmp_path: Path
         load_and_verify_manifest(tampered_dir)
 
 
+@pytest.mark.skipif(
+    not SVM_POLICY.exists(),
+    reason="Local Phase 9 SVM policy artifact not generated in this environment.",
+)
 def test_fastapi_pruned_mode_skips_minilm_and_preserves_abstention(tmp_path: Path) -> None:
     settings = ApiSettings(
         auth_secret="test-auth-secret-phase14-0123456789",
