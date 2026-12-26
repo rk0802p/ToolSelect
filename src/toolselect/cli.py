@@ -1739,6 +1739,8 @@ DEFAULT_NEURAL_CONFIG_PATH = Path("configs/neural_v1_3.yaml")
 DEFAULT_PHASE7_EXPERIMENTS_DIR = Path("artifacts/experiments_phase7")
 DEFAULT_CALIBRATION_CONFIG_PATH = Path("configs/calibration_v1_3.yaml")
 DEFAULT_CALIBRATION_OUTPUT_DIR = Path("artifacts/calibration_phase8")
+DEFAULT_PHASE9_CONFIG_PATH = Path("configs/ood_policy_v1_3.yaml")
+DEFAULT_PHASE9_OUTPUT_DIR = Path("artifacts/ood_policy_phase9")
 
 
 def _cmd_train_dense(args: argparse.Namespace) -> int:
@@ -2286,14 +2288,172 @@ def _cmd_calibrate_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_ood_fit(args: argparse.Namespace) -> int:
+    from toolselect.phase9_experiments import run_phase9_suite
+    from toolselect.policy import PolicyError
+
+    try:
+        summary = run_phase9_suite(
+            args.config,
+            allow_policy=bool(args.allow_policy),
+            authorization_reason=args.authorization_reason,
+        )
+    except (PolicyError, ValueError, RuntimeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(summary, indent=2))
+        return 0
+    print(f"Phase 9 OOD & Policy Suite Complete — {summary['suite_name']}")
+    pol_counts = summary["split_counts"]["policy"]
+    print(
+        f"Dataset: {summary['dataset_version']} ({summary['dataset_hash'][:12]}...) | "
+        f"Policy split: {pol_counts['supported']} supported / "
+        f"{pol_counts['total'] - pol_counts['supported']} non-supported"
+    )
+    for c in summary["candidates"]:
+        print(
+            f"  {c['id']:28s} | sig={c['selected_primary_ood_signal']:24s} | "
+            f"dev AUROC={c['dev_auroc']:.4f} | pol AUROC={c['policy_auroc']:.4f} | "
+            f"FPR95={c['policy_fpr95']:.4f} | CF cov={c['cross_fit_supported_coverage']:.3f} "
+            f"FAR={c['cross_fit_far']:.3f}"
+        )
+    return 0
+
+
+def _cmd_ood_compare(args: argparse.Namespace) -> int:
+    summary_path = Path(args.output_dir) / "phase9_comparison.json"
+    if not summary_path.is_file():
+        print(f"ERROR: Phase 9 comparison file not found: {summary_path}", file=sys.stderr)
+        return 1
+    report = json.loads(summary_path.read_text(encoding="utf-8"))
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    print(f"Phase 9 OOD & Selective Prediction Comparison — {report['suite_name']}")
+    print(
+        f"{'Model':28s} {'Signal':24s} {'polAUROC':8s} {'FPR95':7s} "
+        f"{'AURC':7s} {'CF_Cov':7s} {'CF_Acc':7s} {'CF_FAR':7s}"
+    )
+    for c in report["candidates"]:
+        print(
+            f"{c['id']:28s} {c['selected_primary_ood_signal']:24s} "
+            f"{c['policy_auroc']:.4f}   {c['policy_fpr95']:.4f}  "
+            f"{c['aurc_primary']:.4f}  {c['cross_fit_supported_coverage']:.4f}  "
+            f"{c['cross_fit_selective_accuracy']:.4f}  {c['cross_fit_far']:.4f}"
+        )
+    return 0
+
+
+def _cmd_policy_inspect(args: argparse.Namespace) -> int:
+    from toolselect.policy import PolicyError, load_policy_artifact
+
+    try:
+        meta, thresholds, _bundle, _ref_idx = load_policy_artifact(args.artifact)
+    except PolicyError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    payload = {
+        "artifact": str(args.artifact),
+        "checksum_verified": True,
+        "candidate_id": meta.get("candidate_id"),
+        "selected_primary_ood_signal": meta.get("selected_primary_ood_signal"),
+        "thresholds": thresholds.to_dict(),
+        "policy_cross_fit_metrics": meta.get("policy_cross_fit_metrics"),
+        "policy_tuned_metrics": meta.get("policy_tuned_metrics"),
+        "risk_coverage_primary": meta.get("risk_coverage_primary"),
+        "nonsup_subtype_diagnostic": meta.get("nonsup_subtype_diagnostic"),
+        "dataset_hash": meta.get("dataset_hash"),
+        "calibrator_sha256": meta.get("calibrator_sha256"),
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+        return 0
+    print(f"Policy artifact valid: {args.artifact}")
+    print(f"  candidate_id:    {meta.get('candidate_id')}")
+    print(f"  primary signal:  {meta.get('selected_primary_ood_signal')}")
+    print(f"  thresholds:      {thresholds.to_dict()}")
+    cf = meta.get("policy_cross_fit_metrics") or {}
+    print(
+        f"  cross-fit (5f):  cov={cf.get('supported_coverage')} | "
+        f"sel_acc={cf.get('selective_accuracy')} | FAR={cf.get('unsupported_acceptance_rate_far')}"
+    )
+    return 0
+
+
+def _cmd_policy_predict(args: argparse.Namespace) -> int:
+    from toolselect.phase9_experiments import predict_with_policy
+    from toolselect.policy import PolicyError
+
+    try:
+        decision = predict_with_policy(
+            policy_artifact=args.artifact,
+            text=args.text,
+            embeddings_config_path=args.embedding_config,
+            local_files_only=bool(args.local_files_only),
+            top_k=args.top_k,
+        )
+    except (PolicyError, EncoderError, ValueError, RuntimeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(decision.model_dump_json(indent=2))
+        return 0
+    print(f"Decision: {decision.decision_type.value} | tool={decision.selected_tool}")
+    print(f"  reason:      {decision.reason_code} — {decision.reason_detail}")
+    print(
+        f"  confidence:  {decision.calibrated_confidence:.4f} "
+        f"(margin={decision.top1_top2_margin:.4f}, raw_kind={decision.raw_score_kind})"
+    )
+    print(f"  authorized:  {decision.execution_authorized} (NO tool executed)")
+    for c in decision.candidate_tools:
+        print(f"  #{c['rank']} {c['tool_id']:32s} cal_p={c['calibrated_prob']:.4f}")
+    return 0
+
+
+def _cmd_policy_benchmark(args: argparse.Namespace) -> int:
+    from toolselect.phase9_experiments import benchmark_policy
+    from toolselect.policy import PolicyError
+
+    try:
+        result = benchmark_policy(
+            policy_artifact=args.artifact,
+            sample_text=args.text,
+            embeddings_config_path=args.embedding_config,
+            local_files_only=bool(args.local_files_only),
+            n_warmup=args.warmup,
+            n_runs=args.runs,
+        )
+    except (PolicyError, EncoderError, ValueError, RuntimeError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return 0
+    print(f"Policy benchmark: {result['candidate_id']} ({result['selected_primary_ood_signal']})")
+    print(
+        f"  mean={result['latency_mean_ms']:.2f} ms | p50={result['latency_p50_ms']:.2f} ms | "
+        f"p95={result['latency_p95_ms']:.2f} ms"
+    )
+    print(
+        f"  artifact_bytes={result['artifact_dir_bytes']:,} B | "
+        f"rss={result['process_rss_mib']:.2f} MiB | uses_encoder={result['uses_minilm_encoder']}"
+    )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Construct the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
         prog="toolselect",
         description=(
             "ToolSelect — CPU-first, trainable tool selection and routing engine "
-            "(Phases 1-8: catalog v2, frozen dataset-v1.3-draft, baselines, "
-            "frozen embeddings, dense/neural models & confidence calibration)."
+            "(Phases 1-9: catalog v2, frozen dataset-v1.3-draft, baselines, "
+            "frozen embeddings, dense/neural models, calibration & OOD/abstention policy)."
         ),
     )
     parser.add_argument(
@@ -2823,6 +2983,57 @@ def build_parser() -> argparse.ArgumentParser:
     cal_bench.add_argument("--repeats", type=int, default=200)
     cal_bench.add_argument("--json", action="store_true", help="Emit JSON output.")
     cal_bench.set_defaults(handler=_cmd_calibrate_benchmark)
+
+    ood_fit = subparsers.add_parser(
+        "ood-fit",
+        help="Fit Phase 9 OOD detectors and decision policies (requires --allow-policy).",
+    )
+    ood_fit.add_argument("--config", default=str(DEFAULT_PHASE9_CONFIG_PATH))
+    ood_fit.add_argument("--allow-policy", action="store_true")
+    ood_fit.add_argument("--authorization-reason", default=None)
+    ood_fit.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ood_fit.set_defaults(handler=_cmd_ood_fit)
+
+    ood_cmp = subparsers.add_parser(
+        "ood-compare",
+        help="Display Phase 9 OOD detection and selective prediction comparison.",
+    )
+    ood_cmp.add_argument("--output-dir", default=str(DEFAULT_PHASE9_OUTPUT_DIR))
+    ood_cmp.add_argument("--json", action="store_true", help="Emit JSON output.")
+    ood_cmp.set_defaults(handler=_cmd_ood_compare)
+
+    pol_insp = subparsers.add_parser(
+        "policy-inspect",
+        help="Verify checksum and inspect a saved Phase 9 policy artifact.",
+    )
+    pol_insp.add_argument("--artifact", required=True)
+    pol_insp.add_argument("--json", action="store_true", help="Emit JSON output.")
+    pol_insp.set_defaults(handler=_cmd_policy_inspect)
+
+    pol_pred = subparsers.add_parser(
+        "policy-predict",
+        help="Run end-to-end calibrated OOD + abstention policy inference on text.",
+    )
+    pol_pred.add_argument("--artifact", required=True)
+    pol_pred.add_argument("--text", required=True)
+    pol_pred.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    pol_pred.add_argument("--top-k", type=int, default=3)
+    pol_pred.add_argument("--local-files-only", action="store_true")
+    pol_pred.add_argument("--json", action="store_true", help="Emit JSON output.")
+    pol_pred.set_defaults(handler=_cmd_policy_predict)
+
+    pol_bench = subparsers.add_parser(
+        "policy-benchmark",
+        help="Benchmark live single-request latency and artifact size of a Phase 9 policy.",
+    )
+    pol_bench.add_argument("--artifact", required=True)
+    pol_bench.add_argument("--text", default="Find all overdue invoices for Acme Corp")
+    pol_bench.add_argument("--embedding-config", default=str(DEFAULT_EMBEDDING_CONFIG_PATH))
+    pol_bench.add_argument("--warmup", type=int, default=5)
+    pol_bench.add_argument("--runs", type=int, default=30)
+    pol_bench.add_argument("--local-files-only", action="store_true")
+    pol_bench.add_argument("--json", action="store_true", help="Emit JSON output.")
+    pol_bench.set_defaults(handler=_cmd_policy_benchmark)
 
     return parser
 

@@ -4,10 +4,10 @@ A CPU-first, trainable natural-language tool-selection and routing engine for AI
 
 ToolSelect treats tool routing as a **supervised, measurable ML and systems engineering problem**—combining classical and neural baselines, frozen transformer embeddings, semantic retrieval for dynamic catalogs, independent confidence calibration, OOD/ambiguity abstention, argument validation, and policy-gated sandbox execution.
 
-> **Current Status (Phase 8 Complete on Frozen `dataset-v1.3-draft` — Autonomous Dataset Verification Closed):**  
-> Current defaults target **`catalog/tools_v2.json`** (`2.0.0`, schema `1.1.0`), **`dataset-v1.3-draft`** (**frozen provisional experimental dataset for Phases 7–10**; `6,215` records, `35` cross-audited non-test corrections over `v1.2`, strict zero-leakage 5-way split, `0` semantic changes to sealed `test`), **`configs/baselines_v1_3.yaml`** (`artifacts/experiments_v1_3/`, `17` classical baselines), compatible `v1.3` frozen **`sentence-transformers/all-MiniLM-L6-v2`** (`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, Apache-2.0) embedding caches (`train` `[3,705, 384]`, `dev` `[616, 384]`, and explicitly authorized Phase 8 `calibration` `[619, 384]`, `float32`, CPU-only `onnxruntime` `CPUExecutionProvider`; **`policy`/`test`/AI challenge set remain sealed**), **Phase 7 dense-feature classical classifiers + CPU-only PyTorch neural networks** (`13` dense runs + `6` neural architectures × `3` seeds = `18` neural runs, `108` trained networks in `artifacts/experiments_phase7/`), and **Phase 8 confidence calibration & reliability evaluation** (`configs/calibration_v1_3.yaml`, `artifacts/calibration_phase8/`, 5-fold group-aware cross-fitting on `454` supported calibration rows, checksum-verified artifacts, SVG reliability diagrams, CLI `calibrate-fit` / `calibrate-compare` / `calibrate-inspect` / `calibrate-predict` / `calibrate-benchmark`). Across calibrated candidates, **`svm_wordchar_c1_hinge` + `temperature_scaling` (`T=0.1089`)** achieves out-of-fold NLL **`2.2727` → `0.3698`**, Brier **`0.8129` → `0.1739`**, ECE **`0.7678` → `0.0225`** (`Acc=0.8855`, `Macro F1=0.8935`, `~0.05 ms` overhead, zero encoder latency). **Autonomous dataset verification is closed**: individual semantic review completed for all **`6,215/6,215`** records (`5,580` non-test across 20 subagent batches + `635` isolated sealed-test, aggregate only), independent blind AI cross-auditing completed (`490` dual-session records, `92.04%` coarse agreement), Wave 1 targeted schema re-verification completed directly against `catalog/tools_v2.json` (`245/245` records), and blind final adjudication completed (`4/4` items → `3` `retain`, `1` irreducible uncertainty `v1_000740`, `0` new correction candidates). **AI-authored robustness benchmark completed and finalized (`240/240` records validated).** Remaining data-quality limitations (`129` quarantined synthetic slot/currency/temporal anomalies + `1` irreducible uncertainty + `9` isolated sealed-test revision items) are documented for a future optional `dataset-v1.4` sensitivity ablation. **Human verification was not performed and is an optional future enhancement, not a pending project requirement.** **Important:** calibrated probabilities represent closed-set $P(Y=k \mid x, \text{supported})$ only — non-supported calibration rows still receive mean max probabilities of `0.62–0.74`. They are **not** OOD detection or routing authorization. Phase 9+ (OOD/abstention, retrieval, sandbox DB, API server, ONNX model export/quantization, UI) are **not yet implemented**.
+> **Current Status (Phase 9 Complete on Frozen `dataset-v1.3-draft` — Autonomous Dataset Verification Closed):**  
+> Current defaults target **`catalog/tools_v2.json`** (`2.0.0`, schema `1.1.0`), **`dataset-v1.3-draft`** (**frozen provisional experimental dataset for Phases 7–10**; `6,215` records, `35` cross-audited non-test corrections over `v1.2`, strict zero-leakage 5-way split, `0` semantic changes to sealed `test`), **`configs/baselines_v1_3.yaml`** (`artifacts/experiments_v1_3/`, `17` classical baselines), compatible `v1.3` frozen **`sentence-transformers/all-MiniLM-L6-v2`** (`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, Apache-2.0) embedding caches (`train` `[3,705, 384]`, `dev` `[616, 384]`, Phase 8 `calibration` `[619, 384]`, and explicitly authorized Phase 9 `policy` `[640, 384]`, `float32`, CPU-only `onnxruntime` `CPUExecutionProvider`; **`test`, `pilot_test`, and AI challenge set remain strictly sealed**), **Phase 7 dense-feature classical classifiers + CPU-only PyTorch neural networks** (`13` dense runs + `6` neural architectures × `3` seeds = `18` neural runs, `108` trained networks in `artifacts/experiments_phase7/`), **Phase 8 confidence calibration & reliability evaluation** (`configs/calibration_v1_3.yaml`, `artifacts/calibration_phase8/`), and **Phase 9 OOD detection, ambiguity handling, selective prediction & abstention policy** (`configs/ood_policy_v1_3.yaml`, `artifacts/ood_policy_phase9/`, 5-fold group OOF detector training + 5-fold group cross-fit threshold evaluation on `policy`, checksum-verified artifacts, SVG risk-coverage curves, CLI `ood-fit` / `ood-compare` / `policy-inspect` / `policy-predict` / `policy-benchmark`). At the `max_far = 0.10` **tuning target** (not a guaranteed out-of-sample maximum), **`svm_wordchar_c1_hinge` + `temperature_scaling` + `neg_entropy`** (`ood_threshold=-0.005345`) achieves **`AURC=0.1565`**, cross-fit supported coverage **`201/475` (`42.32%`)**, selective accuracy **`200/219` (`91.32%`)**, wrong supported-tool rate **`1/475` (`0.21%`)**, and FAR **`18/165` (`10.91%`)**; **`pt_mlp128_adamw_ln__seed202` + `neg_entropy`** leads OOD AUROC (`0.7885` on `policy`, `0.6979` on `dev`). **Autonomous dataset verification is closed**: individual semantic review completed for all **`6,215/6,215`** records (`5,580` non-test + `635` isolated sealed-test, aggregate only), independent blind AI cross-auditing completed (`490` dual-session records, `92.04%` coarse agreement), Wave 1 targeted schema re-verification completed (`245/245`), blind final adjudication completed (`4/4`), and the **AI-authored robustness benchmark (`240/240`) is finalized**. **Human verification was not performed and is an optional future enhancement, not a pending project requirement.** **Safety note:** Phase 9 outputs always set `execution_authorized=False` and `argument_extraction_complete=False`. Phase 10+ (dynamic retrieval/ranker, argument extraction, sandbox DB, API server, ONNX model export/quantization, UI) are **not yet implemented**.
 
-See [docs/autonomous_verification_v1_3_report.md](docs/autonomous_verification_v1_3_report.md), [docs/phase8_calibration_report.md](docs/phase8_calibration_report.md), [docs/phase7_dense_and_neural_report.md](docs/phase7_dense_and_neural_report.md), [docs/dataset_card_v1_3.md](docs/dataset_card_v1_3.md), [docs/phase5_4_audit_report.md](docs/phase5_4_audit_report.md), [docs/dataset_card_v1_2.md](docs/dataset_card_v1_2.md), [docs/baseline_report_v1_2.md](docs/baseline_report_v1_2.md), [docs/phase6_embeddings_report.md](docs/phase6_embeddings_report.md), [docs/baseline_report_phase5_2_v1_1.md](docs/baseline_report_phase5_2_v1_1.md), [docs/phase5_1_audit_report.md](docs/phase5_1_audit_report.md), [docs/dataset_card_v1_1.md](docs/dataset_card_v1_1.md), [docs/dataset_card_v1.md](docs/dataset_card_v1.md), [docs/review_workflow.md](docs/review_workflow.md), [docs/challenge_set_protocol.md](docs/challenge_set_protocol.md), and [docs/baseline_report_phase4.md](docs/baseline_report_phase4.md).
+See [docs/phase9_ood_and_policy_report.md](docs/phase9_ood_and_policy_report.md), [docs/autonomous_verification_v1_3_report.md](docs/autonomous_verification_v1_3_report.md), [docs/phase8_calibration_report.md](docs/phase8_calibration_report.md), [docs/phase7_dense_and_neural_report.md](docs/phase7_dense_and_neural_report.md), [docs/dataset_card_v1_3.md](docs/dataset_card_v1_3.md), [docs/phase5_4_audit_report.md](docs/phase5_4_audit_report.md), [docs/dataset_card_v1_2.md](docs/dataset_card_v1_2.md), [docs/baseline_report_v1_2.md](docs/baseline_report_v1_2.md), [docs/phase6_embeddings_report.md](docs/phase6_embeddings_report.md), [docs/baseline_report_phase5_2_v1_1.md](docs/baseline_report_phase5_2_v1_1.md), [docs/phase5_1_audit_report.md](docs/phase5_1_audit_report.md), [docs/dataset_card_v1_1.md](docs/dataset_card_v1_1.md), [docs/dataset_card_v1.md](docs/dataset_card_v1.md), [docs/review_workflow.md](docs/review_workflow.md), [docs/challenge_set_protocol.md](docs/challenge_set_protocol.md), and [docs/baseline_report_phase4.md](docs/baseline_report_phase4.md).
 
 ## Problem Statement
 
@@ -53,7 +53,8 @@ ToolSelect/
 │   ├── baselines_v1_3.yaml   # Current Phase 5.4 classical baseline suite config (v1.3)
 │   ├── dense_baselines_v1_3.yaml # Phase 7 dense-feature classical classifier configs
 │   ├── neural_v1_3.yaml      # Phase 7 CPU-only PyTorch neural classifier configs
-│   └── calibration_v1_3.yaml # Phase 8 confidence calibration & cross-fitting config
+│   ├── calibration_v1_3.yaml # Phase 8 confidence calibration & cross-fitting config
+│   └── ood_policy_v1_3.yaml  # Phase 9 OOD detection & abstention policy config
 ├── data/
 │   ├── pilot/                # Preserved Phase 3 synthetic pilot (pilot-v0.1, 900 rows)
 │   ├── v1_draft/             # Preserved superseded Phase 5 draft (dataset-v1.0-draft)
@@ -76,6 +77,7 @@ ToolSelect/
 │   ├── phase6_embeddings_report.md # Phase 6 frozen MiniLM report & CPU benchmarks
 │   ├── phase7_dense_and_neural_report.md # Phase 7 dense & PyTorch neural report
 │   ├── phase8_calibration_report.md # Phase 8 confidence calibration & reliability report
+│   ├── phase9_ood_and_policy_report.md # Phase 9 OOD detection & abstention policy report
 │   ├── review_workflow.md    # Review & two-step CSV adjudication workflow
 │   ├── challenge_set_protocol.md # Independent challenge-set protocol
 │   ├── baseline_report_phase4.md # Historical Phase 4 pilot CV comparison & benchmarks
@@ -101,8 +103,11 @@ ToolSelect/
 │       ├── feature_cache.py  # Atomic SHA-256-verified float32 embedding cache & split guards
 │       ├── logging_utils.py  # Scoped package logger helper
 │       ├── neural.py         # Phase 7 CPU-only PyTorch linear/MLP models & training loop
+│       ├── ood.py            # Phase 9 uncertainty signals, similarity index & OOD detectors
 │       ├── phase7_experiments.py # Phase 7 experiment runner, comparison & prediction
 │       ├── phase8_experiments.py # Phase 8 calibration cross-fitting runner & SVG reliability diagrams
+│       ├── phase9_experiments.py # Phase 9 leak-free OOF OOD/policy runner & inference
+│       ├── policy.py         # Phase 9 typed RoutingDecision, selective metrics & policy artifacts
 │       ├── remediate_v1_1.py # Deterministic Phase 5.1 remediation pipeline (v1.0 -> v1.1)
 │       ├── remediate_v1_2.py # Deterministic Phase 5.3 remediation pipeline (v1.1 -> v1.2)
 │       ├── remediate_v1_3.py # Deterministic Phase 5.4 remediation pipeline (v1.2 -> v1.3)
@@ -122,6 +127,7 @@ ToolSelect/
 │   ├── test_embeddings.py    # Phase 6 unit & opt-in real-model MiniLM integration tests
 │   ├── test_phase7.py          # Phase 7 dense/neural training & artifact tests
 │   ├── test_phase8_calibration.py # Phase 8 calibration math, guards & artifact tests
+│   ├── test_phase9_ood_policy.py # Phase 9 OOD signals, policy routing & guard tests
 │   └── test_cli.py           # CLI & module entrypoint tests
 └── .github/
     └── workflows/
@@ -208,6 +214,13 @@ uv run python -m toolselect calibrate-compare
 uv run python -m toolselect calibrate-inspect --artifact artifacts/calibration_phase8/svm_wordchar_c1_hinge/calibrator.json
 uv run python -m toolselect calibrate-predict --artifact artifacts/calibration_phase8/svm_wordchar_c1_hinge/calibrator.json --text "Find all overdue invoices for Acme" --top-k 3
 uv run python -m toolselect calibrate-benchmark --artifact artifacts/calibration_phase8/svm_wordchar_c1_hinge/calibrator.json
+
+# Phase 9 OOD detection, selective prediction & abstention policy (requires explicit --allow-policy; test/challenge sealed)
+uv run python -m toolselect ood-fit --config configs/ood_policy_v1_3.yaml --allow-policy --authorization-reason "Phase 9 OOD policy"
+uv run python -m toolselect ood-compare
+uv run python -m toolselect policy-inspect --artifact artifacts/ood_policy_phase9/svm_wordchar_c1_hinge/policy.json
+uv run python -m toolselect policy-predict --artifact artifacts/ood_policy_phase9/svm_wordchar_c1_hinge/policy.json --text "Find all overdue invoices for Acme Corp" --local-files-only
+uv run python -m toolselect policy-benchmark --artifact artifacts/ood_policy_phase9/svm_wordchar_c1_hinge/policy.json --local-files-only
 ```
 
 *(On Linux/macOS, the exact same `uv` commands apply.)*
@@ -242,7 +255,7 @@ uv run pytest -m embeddings_model -v
 | 6 | Frozen MiniLM embeddings, cached float32 features, encoder reproducibility | Complete (local ONNX CPU caches for `v1.3` `train`/`dev` + Phase 8 `calibration`; `policy`/`test` sealed) |
 | 7 | Dense-feature classical classifiers & CPU-only PyTorch MLPs (`48` models compared, `108` trained networks) | Complete (local artifacts; `svm_wordchar_c1_hinge` leads at `0.9016` dev F1) |
 | 8 | Independent confidence calibration & reliability evaluation (5-fold group cross-fitting, SVG reliability diagrams) | Complete (`svm_wordchar_c1_hinge` + `temperature_scaling`: OOF NLL `2.2727` → `0.3698`, ECE `0.7678` → `0.0225`) |
-| 9 | OOD detection, ambiguity & abstention policy, selective prediction | Next |
-| 10–12 | Dynamic retrieval/ranker, argument extraction, SQLite sandbox | Planned |
+| 9 | OOD detection, ambiguity & abstention policy, selective prediction | Complete (`svm_wordchar_c1_hinge` + `neg_entropy`: `AURC=0.1565`, `CF cov=42.3%`, `sel_acc=91.3%`, `FAR=10.9%`; `pt_mlp128_adamw_ln__seed202`: `pol AUROC=0.7885`; `test`/challenge sealed) |
+| 10–12 | Dynamic retrieval/ranker, argument extraction, SQLite sandbox | Next (Phase 10) / Planned |
 | 13–15 | FastAPI service, ONNX CPU optimization, frozen evaluation & ablations | Planned |
 | 16–19 | React/TS workbench, monitoring, optional MCP, public dry-run demo | Planned |

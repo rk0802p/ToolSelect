@@ -1,0 +1,102 @@
+# ToolSelect Phase 9 — OOD Detection, Ambiguity Handling, Selective Prediction & Abstention Policy
+# Frozen dataset-v1.3-draft + catalog/tools_v2.json (30 supported tools)
+# Split roles:
+#   - train:       fit OOD detectors, sparse/dense reference indices, and centroids (using 5-fold group OOF classifier scores for supported rows + leave-one-group-out similarity)
+#   - dev:         exploratory comparison and candidate analysis
+#   - calibration: Phase 8 frozen calibrators (loaded, NOT refit)
+#   - policy:      decision-policy and threshold selection ONLY (with internal 5-fold group cross-fitting for unbiased estimates)
+#   - test, pilot_test, AI challenge benchmark: STRICTLY SEALED and untouched
+
+suite_name: "phase9_ood_policy_v1_3"
+train_split: "train"
+dev_split: "dev"
+policy_split: "policy"
+sealed_splits:
+  - "test"
+  - "pilot_test"
+
+dataset_file: "data/v1_3_draft/dataset_v1_3_draft.jsonl"
+catalog_file: "catalog/tools_v2.json"
+split_manifest_file: "data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json"
+embeddings_config_file: "configs/embeddings_minilm_l6_v2.yaml"
+train_cache_dir: "artifacts/embeddings/minilm_l6_v2__dataset_v1_3_draft__train"
+dev_cache_dir: "artifacts/embeddings/minilm_l6_v2__dataset_v1_3_draft__dev"
+policy_cache_dir: "artifacts/embeddings/minilm_l6_v2__dataset_v1_3_draft__policy"
+output_dir: "artifacts/ood_policy_phase9"
+
+# Locked candidate models from Phase 7/8 (verified calibrators loaded, never refit)
+candidates:
+  - id: "svm_wordchar_c1_hinge"
+    base_model_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__svm_wordchar_c1_hinge"
+    calibrator_artifact: "artifacts/calibration_phase8/svm_wordchar_c1_hinge/calibrator.json"
+    model_kind: "classical_sklearn"
+    score_kind: "decision_function"
+    requires_embeddings: false
+    energy_compatible: true
+    baseline_config_name: "svm_wordchar_c1_hinge"
+    rationale: "Primary sparse model: strongest Dev F1 (0.9016), best calibrated OOF NLL (0.3698) and ECE (0.0225), zero encoder latency."
+
+  - id: "lr_wordchar_c10_bal"
+    base_model_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__lr_wordchar_c10_bal"
+    calibrator_artifact: "artifacts/calibration_phase8/lr_wordchar_c10_bal/calibrator.json"
+    model_kind: "classical_sklearn"
+    score_kind: "probability_uncalibrated"
+    requires_embeddings: false
+    energy_compatible: false
+    baseline_config_name: "lr_wordchar_c10_bal"
+    rationale: "Probabilistic sparse alternative: Dev F1 0.8970, calibrated OOF NLL 0.4761, ECE 0.0604."
+
+  - id: "pt_mlp128_adamw_ln__seed202"
+    base_model_dir: "artifacts/experiments_phase7/phase7_neural_v1_3__pt_mlp128_adamw_ln__seed202"
+    calibrator_artifact: "artifacts/calibration_phase8/pt_mlp128_adamw_ln__seed202/calibrator.json"
+    model_kind: "pytorch_neural"
+    score_kind: "raw_logit"
+    requires_embeddings: true
+    energy_compatible: true
+    baseline_config_name: "pt_mlp128_adamw_ln"
+    rationale: "Stable neural semantic alternative on frozen MiniLM embeddings: calibrated OOF NLL 0.6512, ECE 0.0531."
+
+  - id: "dense_lr_c10_bal"
+    base_model_dir: "artifacts/experiments_phase7/phase7_dense_v1_3__dense_lr_c10_bal"
+    calibrator_artifact: "artifacts/calibration_phase8/dense_lr_c10_bal/calibrator.json"
+    model_kind: "dense_sklearn"
+    score_kind: "probability_uncalibrated"
+    requires_embeddings: true
+    energy_compatible: false
+    baseline_config_name: "dense_lr_c10_bal"
+    rationale: "Compact dense linear control on frozen MiniLM embeddings (48.5 KB, Dev F1 0.8322, calibrated OOF NLL 0.5846)."
+
+# Pre-registered OOD / uncertainty protocol
+ood:
+  n_oof_folds: 5
+  seed: 42
+  knn_k: 5
+  include_template_families: true
+  use_sparse_tfidf_similarity: true
+  use_minilm_similarity: true
+  detectors:
+    - "ood_lr_uncertainty"
+    - "ood_lr_full"
+    - "ood_rf_full"
+    - "ood_iforest_minilm"
+    - "nonsup_subtype_lr"
+
+# Pre-registered selective prediction & policy selection rules
+policy:
+  n_cross_fit_folds: 5
+  seed: 42
+  # Operating-point targets evaluated on policy split (reported clearly as policy-tuned vs cross-fitted)
+  target_supported_coverage_levels: [0.50, 0.70, 0.80, 0.90]
+  max_unsupported_far_targets: [0.05, 0.10, 0.20]
+  # Constrained objective used for default balanced operating point:
+  # Maximize accepted correct-tool rate subject to unsupported FAR <= 0.10, fallback to best F1-like balance.
+  default_max_unsupported_far: 0.10
+  # Clarification trigger bounds (top1 - top2 margin) evaluated alongside OOD abstention
+  margin_grid: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40]
+  # Confidence & OOD grid resolution for selective prediction sweeps
+  threshold_grid_points: 41
+  # Bootstrap confidence intervals (group-aware over template families)
+  n_bootstrap: 500
+  bootstrap_seed: 42
+  # Risk-averse fallback: missing_arguments requests route to 'needs_arguments' (never auto-executable)
+  conservative_missing_args: true

@@ -36,8 +36,8 @@ flowchart TD
 | Frozen embeddings & feature cache | Implemented (Phase 6, extended Phase 8) | `embeddings.py` (CPU ONNX Runtime `all-MiniLM-L6-v2` + `tokenizers`, dynamic padding, explicit mean pooling + L2 norm) & `feature_cache.py` (atomic `.npy` + SHA-256 manifest cache; `train`/`dev`/`calibration` materialized, `policy`/`test` sealed) |
 | Dense classifiers & neural heads | Implemented (Phase 7, provisional) | `dense.py` (dense LR/LinearSVC/Centroid/KNN), `neural.py` (CPU PyTorch linear & MLP with group-safe early stopping, `state_dict` save/load), `phase7_experiments.py` (`configs/{dense_baselines_v1_3,neural_v1_3}.yaml`, `artifacts/experiments_phase7/`) |
 | Confidence calibration | Implemented (Phase 8, provisional) | `calibration.py` & `phase8_experiments.py` (temperature scaling, Platt/log-prob scaling, 5-fold group-aware cross-fitting, SVG reliability diagrams; `artifacts/calibration_phase8/`) |
-| OOD detection & abstention policy | Next (Phase 9) | Dedicated `policy` split, OOD scoring, abstention & selective prediction |
-| Retrieval & ranker | Planned (Phase 10) | Pairwise `(request, tool description)` scoring for unseen tools |
+| OOD detection & abstention policy | Implemented (Phase 9, provisional) | `ood.py`, `policy.py`, & `phase9_experiments.py` (uncertainty/similarity signals, leak-free train OOF detectors, 5-fold group cross-fit thresholds on `policy`, SVG risk-coverage curves; `artifacts/ood_policy_phase9/`) |
+| Retrieval & ranker | Next (Phase 10) | Pairwise `(request, tool description)` scoring for unseen tools |
 | Arguments & sandbox | Planned (Phases 11–12) | Safe extraction, schema validation, SQLite permissions/confirmations |
 | API & CPU optimization | Planned (Phases 13–14) | FastAPI dry-run service, ONNX export, quantization, parity tests |
 | Dashboard & monitoring | Planned (Phases 16–19) | React/TS workbench, drift tracking, optional MCP discovery |

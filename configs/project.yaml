@@ -1,9 +1,9 @@
-# ToolSelect base project configuration (Phase 8 confidence calibration on frozen v1.3)
+# ToolSelect base project configuration (Phase 9 OOD/policy on frozen v1.3)
 # Paths are relative to the repository root (no machine-specific absolute paths).
 
 project:
   name: "ToolSelect"
-  stage: "phase-8-confidence-calibration"
+  stage: "phase-9-ood-and-policy"
   description: "CPU-first, trainable tool selection and routing engine for AI agents"
 
 paths:
