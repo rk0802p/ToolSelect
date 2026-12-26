@@ -236,13 +236,13 @@ Every metric below is a **planned evaluation requirement**—nothing has been me
 | OOD & abstention | AUROC, AUPRC, False Acceptance Rate (FAR) on unsupported, False Rejection Rate (FRR) on valid | Measures how cleanly unsupported/ambiguous requests are separated from routable ones. |
 | Selective prediction | Coverage vs. Selective Risk curve, accuracy at target coverage | Shows the real trade-off between automation rate and error rate. |
 | Arguments & execution | Exact-match & per-field argument accuracy, missing-field recall, schema-valid rate, end-to-end execution correctness | Routing to the right tool fails in practice if arguments are wrong or invented. |
-| CPU performance & footprint | Cold-start time, warm p50/p95/p99 latency, throughput, peak working-set RSS, artifact size on disk | Must be measured on the target CPU environment with explicit thread/batch/sequence settings. |
+| CPU performance & footprint | Cold-start time, warm p50/p95/p99 latency, throughput, peak working-set RSS, artifact size on disk | Must be measured on CPU-only hardware with explicit thread, batch, and sequence settings. |
 
 ### Initial Proposed Engineering Targets (NOT Achieved Results)
 
 - **Closed-set routing quality (pilot/MVP exploration target):** Macro F1 substantially beating keyword and majority baselines; final deployment model chosen strictly by evidence (a simpler linear model wins if it matches or beats an MLP).
 - **Warm CPU inference latency target (single request, post-Phase 14 goal):** investigate keeping single-request routing comfortably under ~50 ms p95 on CPU once embeddings/classifiers are benchmarked.
-- **Peak inference memory target:** keep serving-process memory conservative for constrained CPU environments (e.g., aiming for <300–500 MiB peak working set for the serving process, to be measured accurately once ML dependencies exist).
+- **Peak inference memory target:** stay within a conservative CPU memory footprint (e.g., aiming for <300–500 MiB working set for the serving process, to be measured accurately once ML dependencies exist).
 - **Calibration & safety target:** never silently execute a high-risk tool without authorization and confirmation; report both failures and successes transparently.
 
 ---
@@ -264,18 +264,18 @@ Future ML phases will record and preserve:
 
 ## 11. Hardware & Resource Constraints
 
-Design targets (general resource profile; machine-specific hardware identifiers omitted):
+ToolSelect is designed for **CPU-only, resource-constrained local development and inference**:
 
-- **Compute:** CPU-only execution (no dedicated GPU or CUDA required)
-- **Memory:** Designed for memory-constrained single-machine CPU environments
-- **Storage:** Local filesystem; small versioned artifacts and SQLite/NumPy preferred
+- **Device target:** Commodity x86-64 CPU with no dedicated GPU or CUDA requirement.
+- **Memory discipline:** Keep runtime dependencies, batch sizes, and serving working sets small enough for machines with limited free physical RAM.
+- **Storage:** Standard local filesystem; no external database or vector-store server required for MVP.
 
 Architectural consequences:
 - **CPU-only by design:** No CUDA dependencies or GPU-only training assumptions.
 - **Lightweight initial environment:** Phase 1 installs zero heavy ML/serving dependencies (no PyTorch, Sentence Transformers, ONNX, FastAPI, Docker, or WSL).
 - **Cached float32 embeddings:** Compute transformer embeddings once per dataset snapshot in small batches (starting batch size 4–8), cache on disk, and train classifiers cheaply from cached arrays.
-- **Configurable thread counts:** Expose thread count explicitly and benchmark on real workloads instead of assuming runtime defaults are optimal.
-- **Single-process discipline:** Run one heavy experiment at a time; avoid unnecessary multiprocessing or large hyperparameter grids in memory-constrained environments.
+- **Configurable thread counts:** Expose thread count explicitly and benchmark on real tasks instead of assuming all logical cores are optimal.
+- **Single-process discipline:** Run one heavy experiment at a time; avoid unnecessary multiprocessing or large hyperparameter grids during local runs.
 - **Minimal local storage:** Prefer SQLite and NumPy over external servers until scale demands otherwise.
 
 ---

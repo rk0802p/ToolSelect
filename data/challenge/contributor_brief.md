@@ -11,6 +11,29 @@ Catalog: `toolselect-enterprise-ops` v`2.0.0` (`f71daf4031ba...`)
 - Include negation and corrections (e.g., *'wait, don't send it yet — just save it'*).
 - Do **not** include real customer names, emails, PII, or credentials.
 
+## Suggested Target Mix (300-500 Total)
+
+| Category | Target Share | Notes |
+| --- | --- | --- |
+| Clear supported single-tool | ~50% | Spread across all 30 tools where practical |
+| Missing required arguments | ~12% | Omit >=1 required param (do not invent) |
+| Confusable tool boundaries | ~10% | Draft vs send, cancel vs refund, search vs status |
+| Unsupported (`near_ood`/`far_ood`) | ~10% | Plausible requests outside schemas |
+| Ambiguous requests | ~8% | Genuinely underspecified between >=2 tools |
+| Multi-intent requests | ~5% | Require >=2 separate tool calls |
+| No-tool requests | ~5% | General questions, chitchat, conceptual explanations |
+
+Include casual wording, abbreviations, typos, negation/corrections, and extra background.
+
+## Submission Format (UTF-8 JSONL)
+
+Submit one JSON object per line with pseudonymous IDs (`author_id != validator_id`).
+Keep `author_kind` strictly equal to `"independent_human"` (no AI-generated queries).
+
+```json
+{"challenge_id": "ch_0001", "catalog_id": "toolselect-enterprise-ops", "catalog_version": "2.0.0", "catalog_hash": "f71daf4031baf149875cd85dcacf2c3650ed1779d56666a523619a615e03ca7b", "text": "<your original natural request>", "context": null, "label_type": "single_tool", "routing_decision": "route", "target_tool": "<domain.tool_name>", "candidate_tools": [], "missing_arguments": [], "domain": "<domain>", "difficulty": "challenge", "author_id": "contrib_a", "author_kind": "independent_human", "validator_id": "reviewer_b", "disagreement_recorded": false, "resolution_notes": null}
+```
+
 ## Supported Tool Capabilities (Neutral Reference)
 
 ### Domain: `commerce` — E-commerce

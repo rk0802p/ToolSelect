@@ -1,6 +1,7 @@
 # Phase 4 Classical Baselines Evaluation Report (`pilot-v0.1`)
 
-> **Provisional results notice:** Every metric below was measured on the **100% synthetic, unreviewed, AI-assisted pilot dataset (`pilot-v0.1`, `review_status = "unreviewed"`)**. All scores are **uncalibrated**. These numbers are **exploratory baselines**, NOT production accuracy, safety, OOD detection, or calibration claims. The 135-record `pilot_test` partition remained **sealed and untouched** throughout Phase 4.
+> **Provisional results notice:** Every metric below was measured on the **100% synthetic, unreviewed, AI-assisted pilot dataset (`pilot-v0.1`, `review_status = "unreviewed"`)**. All scores are **uncalibrated**. These numbers are **exploratory baselines**, NOT production accuracy, safety, OOD detection, or calibration claims. The 135-record `pilot_test` partition remained **sealed and untouched** throughout Phase 4.  
+> **Phase 5.2 Audit Reconciliation Note (historical record preserved):** (1) The `48 near matches` figure (`train=27, dev=11, pilot_test=10`) cited below came from a pre-Phase-5 untracked script before `audit_catalog_overlap()` existed in `src/toolselect/dedup.py`; under the canonical tracked `audit_catalog_overlap(ngram_size=4, char_threshold=0.50, token_threshold=0.60)`, `pilot-v0.1` vs `catalog/tools_v1.json` reproduces **`19 exact`** (`train=15, dev=2, pilot_test=2`) and **`40 near`** (`train=23, dev=9, pilot_test=8`). (2) `pilot_v0_1_seed42.json` passes legacy basic `verify_split_manifest()` (group/id/exact/norm text), while strict `--strict` / `check_contrastive_isolation=True` flags the 2 known historical contrastive-group crossings (`contrast_email_01`, `contrast_inv_acme_02`). All measured Phase 4 metrics below remain untouched and are tied exclusively to `pilot-v0.1` + `catalog/tools_v1.json`.
 
 ---
 
@@ -41,7 +42,7 @@ Before training, `pilot-v0.1` (`SHA-256: 062a39910b86e108625d377f6932d440d0bcebd
 - **Leakage controls:** Vectorizers live inside scikit-learn `Pipeline`s fit strictly on each training fold. `extract_model_inputs(record)` exposes only `text` and `context`.
 - **Execution config:** `configs/baselines_v1.yaml`, sequential single-process runs, `num_threads = 6` via `threadpoolctl`.
 - **Machine & environment:**
-  - Platform: CPU-only (no CUDA), single-process; machine-specific hardware and OS build identifiers are omitted from the public report (exact latency reproduction is limited without the original CPU and memory configuration).
+  - Platform: CPU-only (no CUDA), single-process; machine-specific hardware and OS build identifiers are omitted from the public report (exact latency reproduction is limited without the original CPU and memory configuration)
   - Python `3.11.9`, `numpy 2.4.6`, `scipy 1.17.1`, `scikit-learn 1.9.1`, `joblib 1.6.0`, `threadpoolctl 3.8.0`, `psutil 6.1.1`
   - Git base commit: `e1a224bca9821a82cf65bafbb88d57cf28cf900f` (pre-sanitization commit hash; branch `main`, dirty during Phase 4 implementation run)
 - **Dependency footprint:** Base CLI `.venv` = `46.00 MiB`; with optional `--extra classical` = `220.95 MiB`. No PyTorch, Transformers, Sentence Transformers, ONNX, or GPU packages installed.

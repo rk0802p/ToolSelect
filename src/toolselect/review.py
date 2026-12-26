@@ -12,6 +12,7 @@ Design guarantees:
 
 from __future__ import annotations
 
+import csv
 import json
 import random
 import re
@@ -38,6 +39,9 @@ from toolselect.splits import SplitManifest
 
 _REVIEWER_ID_RE: Final[re.Pattern[str]] = re.compile(r"^[a-z][a-z0-9_-]{2,47}$")
 _REVIEW_ID_RE: Final[re.Pattern[str]] = re.compile(r"^rev_[a-z0-9_-]{4,64}$")
+_BOT_REVIEWER_RE: Final[re.Pattern[str]] = re.compile(
+    r"^(?:ai|llm|bot|agent|automated|auto|gpt|claude|gemini|codex|copilot|assistant)(?:$|[_-].*)"
+)
 
 HUMAN_REVIEWER_KINDS: Final[frozenset[str]] = frozenset(
     {"project_owner", "independent_human", "adjudicator"}
@@ -205,6 +209,13 @@ class ReviewEntry(BaseModel):
             raise ValueError(
                 "automated_audit reviewer cannot mark examples as accepted, approved, "
                 "or corrected. Only human reviewers may record human-verified verdicts."
+            )
+        if self.reviewer_kind.value in HUMAN_REVIEWER_KINDS and _BOT_REVIEWER_RE.match(
+            self.reviewer_id
+        ):
+            raise ValueError(
+                f"reviewer_id {self.reviewer_id!r} looks automated/AI-generated, which is "
+                f"disallowed for human reviewer_kind={self.reviewer_kind.value!r}."
             )
         if self.new_status is ReviewStatus.CORRECTED and self.corrected_label is None:
             raise ValueError("new_status='corrected' requires corrected_label to be populated.")
@@ -437,18 +448,66 @@ def load_review_ledger(ledger_path: str | Path) -> list[ReviewEntry]:
     return entries
 
 
-def import_review_batch(
+def _entry_idempotency_key(entry: ReviewEntry) -> tuple[Any, ...]:
+    corr_key = (
+        json.dumps(entry.corrected_label.model_dump(mode="json"), sort_keys=True)
+        if entry.corrected_label is not None
+        else None
+    )
+    return (
+        entry.example_id,
+        entry.reviewer_id,
+        entry.round_name,
+        entry.new_status.value,
+        corr_key,
+    )
+
+
+def _validate_corrected_record_schema(
+    record: DatasetRecord,
+    corr_snap: ReviewLabelSnapshot,
+    catalog: ToolCatalog,
+) -> list[str]:
+    """Validate corrected label fields + expected_arguments JSON Schema via DatasetRecord."""
+    from toolselect.dataset import AnnotationCompleteness, validate_dataset_records
+
+    updates: dict[str, Any] = {
+        "label_type": corr_snap.label_type,
+        "routing_decision": corr_snap.routing_decision,
+        "target_tool": corr_snap.target_tool,
+        "candidate_tools": corr_snap.candidate_tools,
+        "expected_arguments": corr_snap.expected_arguments,
+        "missing_arguments": corr_snap.missing_arguments,
+    }
+    if corr_snap.expected_arguments is not None:
+        tool = catalog.find_tool(corr_snap.target_tool) if corr_snap.target_tool else None
+        if tool is not None:
+            req_set = set(tool.required_parameters)
+            if req_set.issubset(corr_snap.expected_arguments.keys()):
+                updates["annotation_completeness"] = AnnotationCompleteness.COMPLETE
+            else:
+                updates["annotation_completeness"] = AnnotationCompleteness.PARTIAL_ARGS
+    try:
+        candidate = DatasetRecord.model_validate({**record.model_dump(), **updates})
+    except ValidationError as exc:
+        return [exc.errors()[0]["msg"]]
+    return validate_dataset_records([candidate], catalog)
+
+
+def import_review_batch_with_report(
     batch_path: str | Path,
     records: Sequence[DatasetRecord],
     catalog: ToolCatalog,
     *,
     ledger_path: str | Path | None = None,
     sealed_ids: set[str] | None = None,
-) -> tuple[list[ReviewEntry], list[str]]:
-    """Validate completed verdicts from a review batch JSON and return ledger entries.
+    split_manifest: SplitManifest | None = None,
+    allow_sealed_import: bool = False,
+    skip_existing_identical: bool = True,
+) -> tuple[list[ReviewEntry], int, list[str]]:
+    """Validate completed verdicts with duplicate/idempotency & schema checks.
 
-    Skips items still marked ``verdict == 'pending'``. Records original and
-    corrected labels without mutating the source dataset file.
+    Returns ``(new_entries_appended, skipped_identical_count, errors)``.
     """
     path = Path(batch_path)
     if not path.is_file():
@@ -458,6 +517,17 @@ def import_review_batch(
     except (OSError, json.JSONDecodeError) as exc:
         raise ReviewError(f"Failed to read review batch {path}: {exc}") from exc
 
+    expected_versions = sorted({r.dataset_version for r in records})
+    if len(expected_versions) != 1:
+        raise ReviewError(f"Loaded dataset contains multiple versions: {expected_versions}.")
+    expected_version = expected_versions[0]
+    batch_version = payload.get("dataset_version")
+    if batch_version is not None and batch_version != expected_version:
+        raise ReviewError(
+            "Review batch dataset_version does not match loaded dataset "
+            f"({batch_version!r} != {expected_version!r})."
+        )
+
     expected_hash = compute_dataset_hash(records)
     if payload.get("dataset_hash") != expected_hash:
         raise ReviewError(
@@ -466,6 +536,19 @@ def import_review_batch(
         )
     if payload.get("catalog_hash") != catalog.content_hash():
         raise ReviewError("Review batch catalog_hash does not match loaded catalog.")
+    if (
+        split_manifest is not None
+        and payload.get("split_manifest_hash") is not None
+        and payload.get("split_manifest_hash") != split_manifest.content_hash()
+    ):
+        raise ReviewError("Review batch split_manifest_hash does not match loaded split manifest.")
+
+    existing_entries = load_review_ledger(ledger_path) if ledger_path is not None else []
+    existing_keys = {_entry_idempotency_key(e) for e in existing_entries}
+    existing_by_slot: dict[tuple[str, str, str], tuple[Any, ...]] = {
+        (e.example_id, e.reviewer_id, e.round_name): _entry_idempotency_key(e)
+        for e in existing_entries
+    }
 
     by_id = {r.example_id: r for r in records}
     verdict_map = {
@@ -482,7 +565,9 @@ def import_review_batch(
     }
 
     entries: list[ReviewEntry] = []
+    skipped_identical = 0
     errors: list[str] = []
+    seen_batch_slots: dict[tuple[str, str, str], tuple[Any, ...]] = {}
     sealed = sealed_ids or set()
     batch_name = str(payload.get("batch_name", "unnamed_batch"))
 
@@ -493,6 +578,12 @@ def import_review_batch(
         eid = item.get("example_id")
         if eid not in by_id:
             errors.append(f"item {idx}: unknown example_id {eid!r}.")
+            continue
+        if eid in sealed and not allow_sealed_import:
+            errors.append(
+                f"{eid}: record belongs to a sealed evaluation split; import blocked "
+                "without explicit allow_sealed_import=True."
+            )
             continue
         if verdict not in verdict_map:
             errors.append(f"{eid}: unsupported verdict {verdict!r}.")
@@ -517,14 +608,9 @@ def import_review_batch(
             except ValidationError as exc:
                 errors.append(f"{eid}: invalid corrected_label: {exc.errors()[0]['msg']}")
                 continue
-            if corr_snap.target_tool is not None and not catalog.has_tool(corr_snap.target_tool):
-                errors.append(
-                    f"{eid}: corrected target_tool {corr_snap.target_tool!r} not in catalog."
-                )
-                continue
-            unknown_cands = [t for t in corr_snap.candidate_tools if not catalog.has_tool(t)]
-            if unknown_cands:
-                errors.append(f"{eid}: corrected candidate_tools unknown: {unknown_cands}.")
+            schema_errs = _validate_corrected_record_schema(rec, corr_snap, catalog)
+            if schema_errs:
+                errors.append(f"{eid}: corrected_label schema error: {schema_errs[0]}")
                 continue
 
         review_id = f"rev_{batch_name}_{eid}_{idx}".lower().replace(".", "_")
@@ -548,12 +634,76 @@ def import_review_batch(
                 rationale=item.get("rationale") or None,
                 is_sealed_eval=eid in sealed,
             )
-            entries.append(entry)
         except (ValidationError, ValueError) as exc:
             errors.append(f"{eid}: {exc}")
+            continue
+
+        slot = (entry.example_id, entry.reviewer_id, entry.round_name)
+        ikey = _entry_idempotency_key(entry)
+
+        if slot in seen_batch_slots:
+            if seen_batch_slots[slot] == ikey:
+                errors.append(
+                    f"{eid}: duplicate verdict for reviewer {reviewer_id!r} in same batch."
+                )
+            else:
+                errors.append(
+                    f"{eid}: conflicting verdicts for reviewer {reviewer_id!r} in same batch."
+                )
+            continue
+        seen_batch_slots[slot] = ikey
+
+        if slot in existing_by_slot:
+            if existing_by_slot[slot] == ikey and skip_existing_identical:
+                skipped_identical += 1
+                continue
+            if existing_by_slot[slot] == ikey and not skip_existing_identical:
+                errors.append(f"{eid}: duplicate entry already present in ledger for {slot}.")
+                continue
+            errors.append(
+                f"{eid}: conflicting verdict already in ledger for reviewer "
+                f"{reviewer_id!r} in round {batch_name!r}."
+            )
+            continue
+
+        if ikey in existing_keys and skip_existing_identical:
+            skipped_identical += 1
+            continue
+
+        entries.append(entry)
 
     if not errors and ledger_path is not None and entries:
         append_review_ledger(ledger_path, entries)
+    return entries, skipped_identical, errors
+
+
+def import_review_batch(
+    batch_path: str | Path,
+    records: Sequence[DatasetRecord],
+    catalog: ToolCatalog,
+    *,
+    ledger_path: str | Path | None = None,
+    sealed_ids: set[str] | None = None,
+    split_manifest: SplitManifest | None = None,
+    allow_sealed_import: bool = False,
+    skip_existing_identical: bool = True,
+) -> tuple[list[ReviewEntry], list[str]]:
+    """Validate completed verdicts from a review batch JSON and return ledger entries.
+
+    Skips items still marked ``verdict == 'pending'`` and identical already-imported
+    entries (idempotent re-import). Records original and corrected labels without
+    mutating the source dataset file.
+    """
+    entries, _, errors = import_review_batch_with_report(
+        batch_path,
+        records,
+        catalog,
+        ledger_path=ledger_path,
+        sealed_ids=sealed_ids,
+        split_manifest=split_manifest,
+        allow_sealed_import=allow_sealed_import,
+        skip_existing_identical=skip_existing_identical,
+    )
     return entries, errors
 
 
@@ -651,3 +801,438 @@ def compute_cohens_kappa(
         "expected_agreement": round(pe, 4),
         "kappa": round(kappa, 4),
     }
+
+
+def _relevant_tools_summary(record: DatasetRecord, catalog: ToolCatalog) -> tuple[str, str]:
+    """Return neutral candidate/domain tool descriptions WITHOUT revealing gold target."""
+    valid_domains = {d.domain_id for d in catalog.domains}
+    tools = catalog.filter_tools(domain=record.domain) if record.domain in valid_domains else []
+    if not tools:
+        return "domain: " + record.domain, (
+            "If unsupported/chitchat/multi-domain, pick label_type "
+            "(unsupported, no_tool, ambiguous, or multi_intent)."
+        )
+    ids = ", ".join(t.tool_id for t in tools)
+    parts = []
+    for t in tools:
+        req = ", ".join(t.required_parameters) if t.required_parameters else "none"
+        parts.append(f"{t.tool_id} [req: {req}]: {t.description}")
+    return ids, " | ".join(parts)
+
+
+def export_human_review_pack(
+    records: Sequence[DatasetRecord],
+    catalog: ToolCatalog,
+    split_manifest: SplitManifest,
+    *,
+    existing_batch_path: str | Path,
+    automated_decisions_path: str | Path | None = None,
+    output_dir: str | Path,
+    exclude_splits: Sequence[str] = ("test", "pilot_test"),
+) -> dict[str, Any]:
+    """Export a practical CSV + Markdown review pack separating blind pass & adjudication.
+
+    Hard invariants:
+    - Sealed evaluation splits (``test``, ``pilot_test``) are NEVER exported.
+    - ``first_pass_blind_queue.csv`` omits proposed labels and AI suggestions to
+      prevent anchoring bias.
+    - ``adjudication_sheet.csv`` keeps AI outputs strictly labeled as
+      ``automated_audit`` references for second-pass human adjudication only.
+    - Aggregate counts for any sealed ``needs_review`` rows are reported WITHOUT
+      exposing their text, IDs, or labels.
+    """
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    by_id = {r.example_id: r for r in records}
+    id_to_split = {
+        eid: sname for sname, eids in split_manifest.split_example_ids.items() for eid in eids
+    }
+    excluded = set(exclude_splits)
+
+    batch_payload = json.loads(Path(existing_batch_path).read_text(encoding="utf-8"))
+    batch_ids = [
+        item["example_id"]
+        for item in batch_payload.get("items", [])
+        if id_to_split.get(item["example_id"]) not in excluded
+    ]
+    batch_id_set = set(batch_ids)
+
+    flagged_all = [r for r in records if r.review_status is ReviewStatus.NEEDS_REVIEW]
+    sealed_flagged = [r for r in flagged_all if id_to_split.get(r.example_id) in excluded]
+    non_test_flagged_ids = {
+        r.example_id for r in flagged_all if id_to_split.get(r.example_id) not in excluded
+    }
+
+    overlap_ids = sorted(batch_id_set & non_test_flagged_ids)
+    extra_flagged_ids = sorted(non_test_flagged_ids - batch_id_set)
+    combined_ids = sorted(batch_id_set | non_test_flagged_ids)
+
+    ai_by_id: dict[str, dict[str, Any]] = {}
+    if automated_decisions_path is not None and Path(automated_decisions_path).is_file():
+        dec_payload = json.loads(Path(automated_decisions_path).read_text(encoding="utf-8"))
+        for item in dec_payload.get("items", []):
+            ai_by_id[item["example_id"]] = item
+
+    # 1. Blind first-pass CSV (NO current labels, NO AI suggestions, NO anchoring hints)
+    blind_csv = out / "first_pass_blind_queue.csv"
+    blind_fields = [
+        "example_id",
+        "split",
+        "queue_source",
+        "domain",
+        "request",
+        "context",
+        "domain_tool_ids",
+        "domain_tool_schemas",
+        "labeling_rules_ref",
+        "blind_label_type",
+        "blind_target_tool",
+        "blind_candidate_tools",
+        "blind_missing_arguments",
+        "blind_expected_arguments_json",
+        "blind_notes",
+        "reviewer_id",
+        "reviewer_kind",
+    ]
+    with blind_csv.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=blind_fields)
+        writer.writeheader()
+        for eid in combined_ids:
+            rec = by_id[eid]
+            in_b = eid in batch_id_set
+            in_f = eid in non_test_flagged_ids
+            source = (
+                "batch01+needs_review"
+                if (in_b and in_f)
+                else ("batch01" if in_b else "needs_review_flag")
+            )
+            tids, tschemas = _relevant_tools_summary(rec, catalog)
+            writer.writerow(
+                {
+                    "example_id": eid,
+                    "split": id_to_split.get(eid, ""),
+                    "queue_source": source,
+                    "domain": rec.domain,
+                    "request": rec.text,
+                    "context": rec.context or "",
+                    "domain_tool_ids": tids,
+                    "domain_tool_schemas": tschemas,
+                    "labeling_rules_ref": (
+                        "docs/annotation_guidelines.md (single_tool, missing_arguments, "
+                        "ambiguous, multi_intent, no_tool, unsupported)"
+                    ),
+                    "blind_label_type": "",
+                    "blind_target_tool": "",
+                    "blind_candidate_tools": "",
+                    "blind_missing_arguments": "",
+                    "blind_expected_arguments_json": "",
+                    "blind_notes": "",
+                    "reviewer_id": "",
+                    "reviewer_kind": "",
+                }
+            )
+
+    # 2. Second-pass adjudication CSV (includes current label + AI audit suggestion)
+    adj_csv = out / "adjudication_sheet.csv"
+    adj_fields = [
+        "example_id",
+        "split",
+        "queue_source",
+        "request",
+        "current_review_status",
+        "current_label_type",
+        "current_target_tool",
+        "current_candidate_tools",
+        "current_missing_arguments",
+        "current_expected_arguments_json",
+        "annotation_uncertainty",
+        "ai_audit_decision",
+        "ai_audit_suggested_label_json",
+        "ai_audit_rationale",
+        "verdict",
+        "corrected_label_type",
+        "corrected_target_tool",
+        "corrected_candidate_tools",
+        "corrected_missing_arguments",
+        "corrected_expected_arguments_json",
+        "scenario_realism",
+        "rationale",
+        "reviewer_id",
+        "reviewer_kind",
+    ]
+    amend_ids: list[str] = []
+    with adj_csv.open("w", encoding="utf-8", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=adj_fields)
+        writer.writeheader()
+        for eid in combined_ids:
+            rec = by_id[eid]
+            in_b = eid in batch_id_set
+            in_f = eid in non_test_flagged_ids
+            source = (
+                "batch01+needs_review"
+                if (in_b and in_f)
+                else ("batch01" if in_b else "needs_review_flag")
+            )
+            ai_item = ai_by_id.get(eid)
+            ai_dec = str(ai_item.get("decision", "")) if ai_item else ""
+            if ai_dec == "amend":
+                amend_ids.append(eid)
+            writer.writerow(
+                {
+                    "example_id": eid,
+                    "split": id_to_split.get(eid, ""),
+                    "queue_source": source,
+                    "request": rec.text,
+                    "current_review_status": rec.review_status.value,
+                    "current_label_type": rec.label_type.value,
+                    "current_target_tool": rec.target_tool or "",
+                    "current_candidate_tools": ",".join(rec.candidate_tools),
+                    "current_missing_arguments": ",".join(rec.missing_arguments),
+                    "current_expected_arguments_json": (
+                        json.dumps(rec.expected_arguments, sort_keys=True)
+                        if rec.expected_arguments is not None
+                        else ""
+                    ),
+                    "annotation_uncertainty": rec.annotation_uncertainty or "",
+                    "ai_audit_decision": (f"AUTOMATED_AUDIT:{ai_dec}" if ai_dec else ""),
+                    "ai_audit_suggested_label_json": (
+                        json.dumps(ai_item.get("final_label"), sort_keys=True)
+                        if ai_item and ai_dec == "amend"
+                        else ""
+                    ),
+                    "ai_audit_rationale": str(ai_item.get("rationale", "")) if ai_item else "",
+                    "verdict": "pending",
+                    "corrected_label_type": "",
+                    "corrected_target_tool": "",
+                    "corrected_candidate_tools": "",
+                    "corrected_missing_arguments": "",
+                    "corrected_expected_arguments_json": "",
+                    "scenario_realism": "",
+                    "rationale": "",
+                    "reviewer_id": "",
+                    "reviewer_kind": "",
+                }
+            )
+
+    sealed_by_label = dict(sorted(Counter(r.label_type.value for r in sealed_flagged).items()))
+    sealed_by_tool = dict(
+        sorted(Counter(r.target_tool or "<none>" for r in sealed_flagged).items())
+    )
+    flagged_non_test_by_split = dict(
+        sorted(Counter(id_to_split[eid] for eid in non_test_flagged_ids).items())
+    )
+
+    dataset_versions = sorted({r.dataset_version for r in records})
+    dataset_hash = compute_dataset_hash(records)
+    summary: dict[str, Any] = {
+        "dataset_version": dataset_versions[0],
+        "dataset_hash": dataset_hash,
+        "catalog_version": catalog.catalog_version,
+        "catalog_hash": catalog.content_hash(),
+        "split_manifest_hash": split_manifest.content_hash(),
+        "excluded_splits": list(exclude_splits),
+        "batch_01_non_test_count": len(batch_ids),
+        "needs_review_total": len(flagged_all),
+        "needs_review_non_test_count": len(non_test_flagged_ids),
+        "needs_review_non_test_by_split": flagged_non_test_by_split,
+        "overlap_batch_and_needs_review": overlap_ids,
+        "extra_needs_review_added": len(extra_flagged_ids),
+        "combined_non_test_review_count": len(combined_ids),
+        "automated_amendment_references": len(amend_ids),
+        "sealed_needs_review_count": len(sealed_flagged),
+        "sealed_needs_review_by_label": sealed_by_label,
+        "sealed_needs_review_by_tool": sealed_by_tool,
+        "human_verdicts_recorded": 0,
+        "files": {
+            "first_pass_blind_csv": str(blind_csv),
+            "adjudication_csv": str(adj_csv),
+            "adjudication_guide_md": str(out / "adjudication_guide.md"),
+        },
+    }
+
+    guide_lines = [
+        "# ToolSelect Phase 5.2 Human Review & Adjudication Pack",
+        "",
+        "> **Integrity Notice:** Zero human verdicts are pre-filled. All AI outputs in "
+        "`adjudication_sheet.csv` are clearly prefixed `AUTOMATED_AUDIT:` and are **not** "
+        "human-verified labels. Complete **`first_pass_blind_queue.csv` first** before "
+        "opening `adjudication_sheet.csv` to reduce anchoring bias.",
+        "",
+        "## Queue Composition (Sealed Splits Strictly Excluded)",
+        "",
+        f"- **Dataset:** `{summary['dataset_version']}` (`{dataset_hash[:12]}...`)",
+        f"- **Catalog:** `{catalog.catalog_id}` v`{catalog.catalog_version}` "
+        f"(`{catalog.content_hash()[:12]}...`)",
+        f"- **Excluded splits:** `{summary['excluded_splits']}`",
+        f"- **Existing `v1_1_dev_batch_01` items:** {summary['batch_01_non_test_count']}",
+        f"- **Non-test `needs_review` items:** {summary['needs_review_non_test_count']} "
+        f"(`{flagged_non_test_by_split}`)",
+        f"- **Overlap (`batch_01 ∩ needs_review`):** {len(overlap_ids)} (`{overlap_ids}`)",
+        f"- **Extra non-test `needs_review` added:** {summary['extra_needs_review_added']}",
+        f"- **Combined non-test review items:** **{summary['combined_non_test_review_count']}**",
+        f"- **Automated amendment references (for 2nd-pass adjudication):** {len(amend_ids)}",
+        "",
+        "## Sealed `test` Split `needs_review` Notice (Contents Withheld)",
+        "",
+        f"**{len(sealed_flagged)}** records flagged `needs_review` belong to the excluded sealed "
+        f"split(s) `{summary['excluded_splits']}`.",
+        "- Aggregate counts only (NO request text, IDs, or labels exposed to the model developer):",
+        f"  - By `label_type`: `{sealed_by_label}`",
+        f"  - By `target_tool`: `{sealed_by_tool}`",
+        "- **Recommended protocol:** Have an independent reviewer who is NOT tuning models "
+        "adjudicate these 9 records blind against `catalog/tools_v2.json` and "
+        "`docs/annotation_guidelines.md`, OR quarantine them from the primary final test metric "
+        "and report both full-test and clean-test aggregates at Phase 15 frozen evaluation.",
+        "",
+        "## Two-Step Human Review Instructions",
+        "",
+        "1. **Blind First Pass (`first_pass_blind_queue.csv`):** Open in Excel, LibreOffice Calc, "
+        "or VS Code. For each row you inspect, fill `blind_label_type`, `blind_target_tool` "
+        "(if `single_tool`/`missing_arguments`), `blind_candidate_tools` (comma-separated, if "
+        "`ambiguous`/`multi_intent`), `blind_missing_arguments` (comma-separated), optional "
+        "`blind_expected_arguments_json`, `blind_notes`, pseudonymous `reviewer_id` "
+        "(e.g. `owner_p1`, NOT email/name), and `reviewer_kind` (`project_owner` or "
+        "`independent_human`).",
+        "2. **Second-Pass Adjudication (`adjudication_sheet.csv`):** Compare your blind judgment "
+        "against the current dataset label, `annotation_uncertainty`, and (for `batch_01`) "
+        "the `AUTOMATED_AUDIT` suggestions (20 `amend` proposals). Fill `verdict` "
+        "(`accept` / `correct` / `reject` / `adjudicate` — leave unreviewed rows `pending`), "
+        "plus `corrected_*` columns whenever `verdict=correct`, `scenario_realism` (1-5), "
+        "`rationale`, `reviewer_id`, and `reviewer_kind`.",
+        "3. **Convert & Import (validated, idempotent, append-only):**",
+        "",
+        "```powershell",
+        "uv run --no-sync toolselect convert-review-csv `",
+        f"  --csv {adj_csv.as_posix()} `",
+        "  --batch-name v1_1_phase5_2_owner_pass `",
+        "  --output artifacts/tmp/v1_1_phase5_2_owner_pass.json",
+        "",
+        "uv run --no-sync toolselect import-review-batch `",
+        "  --batch artifacts/tmp/v1_1_phase5_2_owner_pass.json `",
+        "  --dataset data/v1_1_draft/dataset_v1_1_draft.jsonl `",
+        "  --splits data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json `",
+        "  --catalog catalog/tools_v2.json `",
+        "  --ledger data/v1_1_draft/review_ledger.jsonl",
+        "```",
+        "",
+        "## Policy Questions to Resolve During Adjudication",
+        "",
+        "1. **`finance.create_invoice` multi-currency rows:** Decide whether to keep flagged as "
+        "needs_review, reject, or clarify policy when two currencies appear in one request.",
+        "2. **`support.escalate_ticket` `on_call` target:** Catalog v2 allows only "
+        "`tier_2`, `tier_3`, `security`, `billing_specialist`. Decide whether `on_call` requests "
+        "are `unsupported` (near-OOD) or `missing_arguments` (`target_tier`).",
+        "3. **`documents.archive_document` weak reasons:** Confirm whether terse/generic reasons "
+        "satisfy the required `reason` field.",
+        "4. **`support.create_ticket` verbatim title convention (in 20 AI amendments):** Decide "
+        "whether reusing symptom text for `subject` and `description` is acceptable gold data.",
+        "5. **Partial dates (`Jan 12`, `Q4`) missing year:** Confirm whether they count as "
+        "`missing_arguments` or valid single-tool calls normalized against reference time.",
+        "",
+    ]
+    (out / "adjudication_guide.md").write_text("\n".join(guide_lines), encoding="utf-8")
+    (out / "pack_manifest.json").write_text(
+        json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return summary
+
+
+def convert_review_csv_to_batch(
+    csv_path: str | Path,
+    records: Sequence[DatasetRecord],
+    catalog: ToolCatalog,
+    split_manifest: SplitManifest,
+    *,
+    batch_name: str,
+    output_path: str | Path,
+) -> dict[str, Any]:
+    """Convert a human-completed adjudication CSV into a validated review batch JSON."""
+    cpath = Path(csv_path)
+    if not cpath.is_file():
+        raise ReviewError(f"Review CSV not found: {cpath}")
+    by_id = {r.example_id: r for r in records}
+    id_to_split = {
+        eid: sname for sname, eids in split_manifest.split_example_ids.items() for eid in eids
+    }
+    items: list[dict[str, Any]] = []
+    with cpath.open("r", encoding="utf-8", newline="") as fh:
+        reader = csv.DictReader(fh)
+        for row_idx, row in enumerate(reader, start=2):
+            eid = (row.get("example_id") or "").strip()
+            if not eid:
+                continue
+            if eid not in by_id:
+                raise ReviewError(f"CSV line {row_idx}: unknown example_id {eid!r}.")
+            rec = by_id[eid]
+            verdict = (row.get("verdict") or "pending").strip().lower() or "pending"
+            corrected_label: dict[str, Any] | None = None
+            if verdict in ("correct", "corrected"):
+                lbl_raw = (row.get("corrected_label_type") or "").strip()
+                if not lbl_raw:
+                    raise ReviewError(
+                        f"CSV line {row_idx} ({eid}): verdict=correct needs corrected_label_type."
+                    )
+                lt = LabelType(lbl_raw)
+                cand_raw = (row.get("corrected_candidate_tools") or "").strip()
+                miss_raw = (row.get("corrected_missing_arguments") or "").strip()
+                exp_raw = (row.get("corrected_expected_arguments_json") or "").strip()
+                expected_args = json.loads(exp_raw) if exp_raw else None
+                corrected_label = {
+                    "label_type": lt.value,
+                    "routing_decision": LABEL_TO_DECISION[lt].value,
+                    "target_tool": (row.get("corrected_target_tool") or "").strip() or None,
+                    "candidate_tools": [c.strip() for c in cand_raw.split(",") if c.strip()],
+                    "missing_arguments": [m.strip() for m in miss_raw.split(",") if m.strip()],
+                    "expected_arguments": expected_args,
+                }
+            realism_raw = (row.get("scenario_realism") or "").strip()
+            realism = int(realism_raw) if realism_raw else None
+            items.append(
+                {
+                    "example_id": eid,
+                    "split": id_to_split.get(eid),
+                    "priority_reason": (row.get("queue_source") or "csv_review").strip(),
+                    "text": rec.text,
+                    "context": rec.context,
+                    "domain": rec.domain,
+                    "difficulty": rec.difficulty.value,
+                    "slice_tags": list(rec.slice_tags),
+                    "confusion_pair": list(rec.confusion_pair) if rec.confusion_pair else None,
+                    "contrast_group_id": rec.contrast_group_id,
+                    "group_id": rec.group_id,
+                    "current_review_status": rec.review_status.value,
+                    "original_label": ReviewLabelSnapshot.from_record(rec).model_dump(mode="json"),
+                    "verdict": verdict,
+                    "corrected_label": corrected_label,
+                    "reviewer_id": (row.get("reviewer_id") or "").strip(),
+                    "reviewer_kind": (row.get("reviewer_kind") or "").strip(),
+                    "scenario_realism": realism,
+                    "ambiguity_assessment": "",
+                    "duplicate_or_paraphrase_note": "",
+                    "rationale": (row.get("rationale") or "").strip(),
+                }
+            )
+
+    dataset_versions = sorted({r.dataset_version for r in records})
+    batch = {
+        "batch_format_version": "1.0.0",
+        "batch_name": batch_name,
+        "dataset_version": dataset_versions[0],
+        "dataset_hash": compute_dataset_hash(records),
+        "catalog_hash": catalog.content_hash(),
+        "split_manifest_hash": split_manifest.content_hash(),
+        "seed": 42,
+        "excluded_splits": ["test", "pilot_test"],
+        "item_count": len(items),
+        "reason_counts": dict(sorted(Counter(it["priority_reason"] for it in items).items())),
+        "split_counts": dict(sorted(Counter(it["split"] for it in items).items())),
+        "notice": (
+            "Converted from human-reviewed CSV. Pending rows are skipped on import. "
+            "Automated audit entries are never converted into human verdicts."
+        ),
+        "items": items,
+    }
+    target = Path(output_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(batch, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return batch

@@ -93,18 +93,21 @@ DEFAULT_BENCHMARK_QUERIES: Final[tuple[str, ...]] = (
 
 
 class ExperimentSuiteConfig(BaseModel):
-    """Schema for a reproducible Phase 4 baseline suite YAML file."""
+    """Schema for a reproducible classical baseline suite YAML file."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     suite_name: str = Field(min_length=1)
     include_splits: tuple[str, ...] = ("train", "dev")
+    eval_split: str | None = None
     sealed_splits: tuple[str, ...] = ("pilot_test",)
+    include_needs_review: bool = True
     n_folds: int = Field(default=5, ge=2, le=10)
     seed: int = Field(default=42, ge=0)
     num_threads: int = Field(default=6, ge=1, le=128)
     top_k: int = Field(default=5, ge=1, le=30)
     include_keyword_baseline: bool = True
+    use_template_aware_kfold: bool = False
     models: tuple[ClassicalModelConfig, ...] = ()
 
 
@@ -278,9 +281,15 @@ def build_verified_group_folds(
     *,
     n_folds: int = 5,
     seed: int = 42,
+    include_template_families: bool = False,
 ) -> dict[int, tuple[list[DatasetRecord], list[DatasetRecord]]]:
     """Create deterministic group-aware folds and assert zero group/id leakage."""
-    fold_ids = assign_group_kfold(list(pool), n_folds=n_folds, seed=seed)
+    fold_ids = assign_group_kfold(
+        list(pool),
+        n_folds=n_folds,
+        seed=seed,
+        include_template_families=include_template_families,
+    )
     by_id = {r.example_id: r for r in pool}
     folds: dict[int, tuple[list[DatasetRecord], list[DatasetRecord]]] = {}
     all_tools = set(catalog.tool_ids)
@@ -298,6 +307,13 @@ def build_verified_group_folds(
             raise RuntimeError(
                 f"Group leakage in fold {fidx}: {sorted(train_groups & val_groups)[:5]}"
             )
+        if include_template_families:
+            train_tfs = {r.template_family_id for r in train_recs if r.template_family_id}
+            val_tfs = {r.template_family_id for r in val_recs if r.template_family_id}
+            if train_tfs & val_tfs:
+                raise RuntimeError(
+                    f"Template-family leakage in fold {fidx}: {sorted(train_tfs & val_tfs)[:5]}"
+                )
         train_tools = {r.target_tool for r in train_recs if r.target_tool is not None}
         val_tools = {r.target_tool for r in val_recs if r.target_tool is not None}
         missing_train = sorted(all_tools - train_tools)
@@ -527,7 +543,10 @@ def run_cv_experiment(
     catalog: ToolCatalog,
     split_manifest: SplitManifest,
     include_splits: Sequence[str] = ("train", "dev"),
+    eval_split: str | None = None,
     sealed_splits: Sequence[str] = ("pilot_test",),
+    include_needs_review: bool = True,
+    use_template_aware_kfold: bool = False,
     n_folds: int = 5,
     seed: int = 42,
     num_threads: int = 6,
@@ -537,13 +556,52 @@ def run_cv_experiment(
     run_benchmark: bool = True,
 ) -> dict[str, Any]:
     """Run one complete, leakage-safe group-aware CV baseline experiment."""
-    supported_pool, non_supported_pool = select_split_records(
+    allow_pilot_cv = "dev" in include_splits and eval_split is None
+    raw_supported_pool, non_supported_pool = select_split_records(
         records,
         split_manifest,
         include_splits=include_splits,
         sealed_splits=sealed_splits,
+        allow_pilot_cv=allow_pilot_cv,
     )
-    folds = build_verified_group_folds(supported_pool, catalog, n_folds=n_folds, seed=seed)
+    train_needs_review_total = sum(
+        1 for r in raw_supported_pool if r.review_status.value == "needs_review"
+    )
+    if include_needs_review:
+        supported_pool = raw_supported_pool
+        excluded_needs_review_train = 0
+    else:
+        supported_pool = [r for r in raw_supported_pool if r.review_status.value != "needs_review"]
+        excluded_needs_review_train = train_needs_review_total
+
+    dev_supported: list[DatasetRecord] = []
+    dev_non_supported: list[DatasetRecord] = []
+    if eval_split is not None:
+        if eval_split in include_splits or eval_split in sealed_splits:
+            raise ValueError(
+                f"eval_split {eval_split!r} must not overlap include_splits or sealed_splits."
+            )
+        guard_split_access(
+            [eval_split],
+            "model_selection",
+            manifest_hash=split_manifest.content_hash(),
+        )
+        eval_ids = set(split_manifest.split_example_ids.get(eval_split, ()))
+        if not eval_ids:
+            raise ValueError(f"eval_split {eval_split!r} not found or empty in split manifest.")
+        eval_all = sorted(
+            (r for r in records if r.example_id in eval_ids), key=lambda r: r.example_id
+        )
+        dev_supported = [r for r in eval_all if r.label_type in SUPPORTED_LABEL_TYPES]
+        dev_non_supported = [r for r in eval_all if r.label_type not in SUPPORTED_LABEL_TYPES]
+
+    folds = build_verified_group_folds(
+        supported_pool,
+        catalog,
+        n_folds=n_folds,
+        seed=seed,
+        include_template_families=use_template_aware_kfold,
+    )
     canonical_labels = list(catalog.tool_ids)
 
     fold_metrics: list[dict[str, Any]] = []
@@ -639,9 +697,14 @@ def run_cv_experiment(
     model_dims: dict[str, Any] = {}
     top_features: dict[str, list[dict[str, Any]]] = {}
     non_supported_diag: dict[str, Any] = {}
+    dev_metrics: dict[str, Any] | None = None
+    dev_slice_metrics: dict[str, Any] | None = None
+    dev_top_confusions: list[dict[str, Any]] | None = None
+    dev_non_supported_diag: dict[str, Any] | None = None
     benchmark_info: dict[str, Any] | None = None
 
     exp_dir = output_dir / experiment_id if output_dir is not None else None
+    full_fit_ms = 0.0
     with _thread_limit_context(num_threads):
         if model_family == "keyword_rules":
             full_router: KeywordToolRouter | SklearnToolClassifier = KeywordToolRouter(
@@ -651,6 +714,23 @@ def run_cv_experiment(
             if non_supported_pool:
                 ns_preds = full_router.predict_records(non_supported_pool, top_k=top_k)
                 non_supported_diag = summarize_non_supported_behavior(non_supported_pool, ns_preds)
+            if dev_supported:
+                _, dev_y = _extract_xy(dev_supported)
+                dev_preds = full_router.predict_records(dev_supported, top_k=top_k)
+                dev_metrics = compute_classification_metrics(
+                    dev_y, dev_preds, labels=canonical_labels, k_values=(1, 3, 5)
+                )
+                dev_slice_metrics = compute_slice_metrics(
+                    dev_supported, dev_preds, labels=canonical_labels
+                )
+                dev_top_confusions = analyze_top_confusions(
+                    dev_metrics["confusion_matrix"], dev_metrics["labels"], limit=15
+                )
+            if dev_non_supported:
+                dns_preds = full_router.predict_records(dev_non_supported, top_k=top_k)
+                dev_non_supported_diag = summarize_non_supported_behavior(
+                    dev_non_supported, dns_preds
+                )
             if run_benchmark:
                 benchmark_info = benchmark_router(full_router, top_k=top_k, num_threads=num_threads)
             score_kind = full_router.score_kind.value
@@ -658,6 +738,7 @@ def run_cv_experiment(
             assert model_config is not None
             full_clf = SklearnToolClassifier(model_config)
             full_fit = full_clf.fit(full_x, full_y)
+            full_fit_ms = full_fit.total_fit_ms
             model_dims = full_clf.model_dimensions()
             model_dims["full_fit"] = {
                 "vectorizer_fit_ms": full_fit.vectorizer_fit_ms,
@@ -669,6 +750,23 @@ def run_cv_experiment(
             if non_supported_pool:
                 ns_preds = full_clf.predict_records(non_supported_pool, top_k=top_k)
                 non_supported_diag = summarize_non_supported_behavior(non_supported_pool, ns_preds)
+            if dev_supported:
+                _, dev_y = _extract_xy(dev_supported)
+                dev_preds = full_clf.predict_records(dev_supported, top_k=top_k)
+                dev_metrics = compute_classification_metrics(
+                    dev_y, dev_preds, labels=canonical_labels, k_values=(1, 3, 5)
+                )
+                dev_slice_metrics = compute_slice_metrics(
+                    dev_supported, dev_preds, labels=canonical_labels
+                )
+                dev_top_confusions = analyze_top_confusions(
+                    dev_metrics["confusion_matrix"], dev_metrics["labels"], limit=15
+                )
+            if dev_non_supported:
+                dns_preds = full_clf.predict_records(dev_non_supported, top_k=top_k)
+                dev_non_supported_diag = summarize_non_supported_behavior(
+                    dev_non_supported, dns_preds
+                )
             model_file: Path | None = None
             if save_artifact and exp_dir is not None:
                 model_file = exp_dir / "model.joblib"
@@ -695,10 +793,15 @@ def run_cv_experiment(
         if model_config is not None
         else {"name": model_name, "model_family": "keyword_rules"}
     )
+    is_pilot = dataset_version == "pilot-v0.1"
+    status_label = (
+        "provisional_synthetic_pilot" if is_pilot else "provisional_synthetic_draft_unreviewed"
+    )
+    total_cv_fit_ms = round(sum(float(t["total_fit_ms"]) for t in fold_timings), 3)
     record_data: dict[str, Any] = {
         "experiment_id": experiment_id,
         "timestamp_utc": datetime.now(UTC).isoformat(),
-        "status": "provisional_synthetic_pilot",
+        "status": status_label,
         "model_name": model_name,
         "model_family": model_family,
         "score_kind": score_kind,
@@ -711,8 +814,19 @@ def run_cv_experiment(
             "total_records": len(records),
             "cv_pool_supported_records": len(ordered_pool),
             "cv_pool_non_supported_records_diagnostic_only": len(non_supported_pool),
+            "eval_split": eval_split,
+            "eval_split_supported_records": len(dev_supported),
+            "eval_split_non_supported_diagnostic_only": len(dev_non_supported),
             "include_splits": list(include_splits),
             "sealed_splits_untouched": list(sealed_splits),
+            "needs_review_handling": {
+                "include_needs_review": include_needs_review,
+                "train_needs_review_total": train_needs_review_total,
+                "train_needs_review_excluded": excluded_needs_review_train,
+                "dev_needs_review_total": sum(
+                    1 for r in dev_supported if r.review_status.value == "needs_review"
+                ),
+            },
             "class_support": dict(sorted(Counter(full_y).items())),
         },
         "catalog": {
@@ -724,10 +838,14 @@ def run_cv_experiment(
         "split_manifest_hash": split_manifest.content_hash(),
         "cv_protocol": {
             "algorithm": "greedy_stratified_group_kfold_v1",
+            "include_template_families": use_template_aware_kfold,
             "n_folds": n_folds,
             "seed": seed,
             "vectorizer_fit_scope": "train_fold_only",
+            "total_cv_fit_ms": total_cv_fit_ms,
+            "full_fit_ms": full_fit_ms,
             "pilot_test_touched": False,
+            "sealed_splits_touched": False,
         },
         "environment": collect_environment_metadata(num_threads),
         "convergence_warnings_total": total_conv_warnings,
@@ -754,15 +872,20 @@ def run_cv_experiment(
         "slice_metrics": slice_metrics,
         "top_confusions": top_confusions,
         "non_supported_diagnostic_only": non_supported_diag,
+        "dev_metrics": dev_metrics,
+        "dev_slice_metrics": dev_slice_metrics,
+        "dev_top_confusions": dev_top_confusions,
+        "dev_non_supported_diagnostic_only": dev_non_supported_diag,
         "model_dimensions": model_dims,
         "top_features_per_class": top_features,
         "artifact": artifact_info,
         "benchmark": benchmark_info,
         "limitations": [
-            "Provisional result on 100% synthetic, unreviewed AI-assisted pilot (pilot-v0.1).",
+            f"Provisional result on 100% synthetic, unreviewed dataset ({dataset_version}).",
             "Scores are uncalibrated; do not interpret as calibrated probabilities or OOD scores.",
-            "pilot_test (135 rows) was kept sealed during Phase 4 model selection.",
+            f"Sealed splits {list(sealed_splits)} were kept untouched.",
             "Non-supported diagnostic is NOT OOD detection.",
+            "Metrics are NOT directly comparable across different dataset versions or protocols.",
         ],
     }
 

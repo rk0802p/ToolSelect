@@ -541,3 +541,6 @@ def test_phase5_cli_commands_smoke(capsys: pytest.CaptureFixture[str]) -> None:
         assert rc2 == 0
         payload = json.loads(capsys.readouterr().out)
         assert payload["status"] == "verified"
+        assert payload["verification_mode"] == "strict_five_way"
+        assert payload["dataset_version"] == "dataset-v1.1-draft"
+        assert payload["catalog_version"] == "2.0.0"

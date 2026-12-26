@@ -38,9 +38,9 @@ packages = ["src/toolselect"]
 
 [tool.hatch.build.targets.sdist]
 exclude = [
+    "/AGENTS.md",
     "/learning_journal.md",
     "/interview_prep.md",
-    "/AGENTS.md",
     "/.env",
     "/.env.*",
     "/.venv",
@@ -63,7 +63,7 @@ addopts = "-ra --strict-markers --strict-config"
 target-version = "py311"
 line-length = 100
 src = ["src", "tests"]
-extend-exclude = ["learning_journal.md", "interview_prep.md", "AGENTS.md"]
+extend-exclude = ["AGENTS.md", "learning_journal.md", "interview_prep.md"]
 
 [tool.ruff.lint]
 select = [

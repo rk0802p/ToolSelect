@@ -1,6 +1,34 @@
 # ToolSelect Human Review & Adjudication Workflow
 
-## Start the current v1.1 review
+## Start the current v1.1 review (Phase 5.2 two-step CSV workflow)
+
+Phase 5.2 adds a spreadsheet-friendly, bias-resistant review pack (`artifacts/tmp/phase5_2_human_review/`, Git-ignored) combining `v1_1_dev_batch_01` (`120` items) with the `70` extra non-test `needs_review` items (`1` overlap `v1_004996` → **`190` non-test items total**; `9` sealed `test` `needs_review` items are **strictly withheld**):
+
+1. Export/refresh the pack (uses current defaults `catalog/tools_v2.json` and `dataset-v1.1-draft`):
+   ```powershell
+   uv run --no-sync toolselect export-human-review-pack `
+     --automated-decisions artifacts/tmp/v1_1_dev_batch_01_decisions/decisions.json `
+     --output-dir artifacts/tmp/phase5_2_human_review
+   ```
+2. Complete **`first_pass_blind_queue.csv`** first (no proposed labels or AI suggestions shown, preventing anchoring bias).
+3. Complete **`adjudication_sheet.csv`** second (compares your blind judgment against current labels, `annotation_uncertainty`, and the `20` `AUTOMATED_AUDIT:` amendment references). Follow `adjudication_guide.md`.
+4. Convert and import (now **idempotent** and hardened against duplicate/conflicting verdicts, `dataset_version` / `split_manifest_hash` mismatches, bot-like human IDs, sealed-split writes, and invalid JSON Schema `expected_arguments`):
+   ```powershell
+   uv run --no-sync toolselect convert-review-csv `
+     --csv artifacts/tmp/phase5_2_human_review/adjudication_sheet.csv `
+     --batch-name v1_1_phase5_2_owner_pass `
+     --output artifacts/tmp/v1_1_phase5_2_owner_pass.json
+
+   uv run --no-sync toolselect import-review-batch `
+     --batch artifacts/tmp/v1_1_phase5_2_owner_pass.json `
+     --ledger data/v1_1_draft/review_ledger.jsonl
+   ```
+
+The original JSON-only batch command for `v1_1_dev_batch_01` remains supported below (with all defaults now targeting `dataset-v1.1-draft` and `catalog/tools_v2.json`).
+
+---
+
+## Original v1.1 JSON batch instructions
 
 The prepared batch contains 120 pending items from `dataset-v1.1-draft`. Read [the batch checklist](../data/v1_1_draft/review_batches/v1_1_dev_batch_01.md) and use [catalog v2](../catalog/tools_v2.json) when checking labels. Keep each reviewer's working JSON under the Git-ignored `artifacts/tmp/` directory. From the repository root, initialize a working copy once:
 
@@ -23,7 +51,7 @@ uv run --locked toolselect import-review-batch `
   --ledger data/v1_1_draft/review_ledger.jsonl --json
 ```
 
-Import each completed verdict once. The ledger is append-only and reimporting earlier verdicts can duplicate entries. Keep completed batches for provenance and use a fresh working copy with only new verdicts for a subsequent import. The v1.0 commands below document the earlier dataset revision.
+Phase 5.2 hardens `import-review-batch` to skip identical already-imported entries idempotently and reject duplicate/conflicting verdicts for the same `(example_id, reviewer_id, round_name)` slot. Keep completed batches for provenance. The v1.0 commands below document the earlier dataset revision.
 
 ---
 

@@ -44,26 +44,38 @@ class ProjectMetadata(BaseModel):
 
 
 class PathsConfig(BaseModel):
-    """Portable, repo-relative directory layout for future artifacts."""
+    """Portable, repo-relative directory layout for current and historical artifacts."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     catalog_dir: str = Field(default="catalog")
-    catalog_file: str = Field(default="catalog/tools_v1.json")
+    catalog_file: str = Field(default="catalog/tools_v2.json")
+    historical_v1_catalog_file: str = Field(default="catalog/tools_v1.json")
     data_dir: str = Field(default="data")
+    current_dataset_file: str = Field(default="data/v1_1_draft/dataset_v1_1_draft.jsonl")
+    current_splits_dir: str = Field(default="data/v1_1_draft/splits")
+    current_split_manifest: str = Field(
+        default="data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json"
+    )
     pilot_dataset_file: str = Field(default="data/pilot/pilot_v0_1.jsonl")
     pilot_splits_dir: str = Field(default="data/pilot/splits")
     artifacts_dir: str = Field(default="artifacts")
-    experiments_dir: str = Field(default="artifacts/experiments")
+    experiments_dir: str = Field(default="artifacts/experiments_v1_1")
+    historical_pilot_experiments_dir: str = Field(default="artifacts/experiments")
 
     @field_validator(
         "catalog_dir",
         "catalog_file",
+        "historical_v1_catalog_file",
         "data_dir",
+        "current_dataset_file",
+        "current_splits_dir",
+        "current_split_manifest",
         "pilot_dataset_file",
         "pilot_splits_dir",
         "artifacts_dir",
         "experiments_dir",
+        "historical_pilot_experiments_dir",
     )
     @classmethod
     def _check_relative(cls, value: str) -> str:

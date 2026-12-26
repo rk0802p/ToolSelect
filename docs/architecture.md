@@ -1,6 +1,6 @@
 # ToolSelect Architecture Overview
 
-> **Status:** Design blueprint at Phase 5. Configuration loading, scoped logging, the canonical 30-tool catalog validator (with bundled wheel resource), annotation guidelines, the preserved 900-example pilot (`pilot-v0.1`), Phase 4 classical baselines (uncalibrated provisional CV), and Phase 5 expanded dataset engineering (`dataset-v1.0-draft`, schema `1.1.0`, contamination audits, connected-component 5-way splits, code-enforced split-role guards, human-review workflow, and pending human challenge protocol) are implemented today. **Human review and independent human-authored challenge collection are still PENDING.** Embeddings, neural heads, calibration, OOD policy, retrieval, sandbox, API, ONNX, and UI components below are **planned future phases**.
+> **Status:** Design blueprint at Phase 5.2. Configuration loading, scoped logging, canonical 30-tool catalogs (`catalog/tools_v1.json` preserved, `catalog/tools_v2.json` current default with wheel resources), annotation guidelines, the preserved 900-example pilot (`pilot-v0.1`), Phase 4 pilot baselines (`artifacts/experiments/`), Phase 5 (`dataset-v1.0-draft`), Phase 5.1 remediated dataset (`dataset-v1.1-draft`, zero-leakage 5-way split, strict recursive JSON Schema arg validation), and Phase 5.2 quality gate (synchronized defaults, strict split checks, hardened idempotent review ingestion, two-step CSV review pack, neutral challenge brief, and provisional `v1.1` classical baselines in `artifacts/experiments_v1_1/`) are implemented today. **Human review and independent human-authored challenge collection are still PENDING.** Embeddings, neural heads, calibration, OOD policy, retrieval, sandbox, API, ONNX, and UI components below are **planned future phases**.
 
 ## High-Level Pipeline
 
@@ -27,12 +27,12 @@ flowchart TD
 | --- | --- | --- |
 | `src/toolselect/config.py` | Implemented (Phase 1) | Load and strictly validate portable YAML config with Pydantic v2 |
 | `src/toolselect/logging_utils.py` | Implemented (Phase 1) | Scoped package logger without mutating the root logger |
-| `src/toolselect/cli.py` | Implemented (Phases 1–3) | CLI (`info`, `check-config`, catalog & dataset commands) |
-| `catalog/tools_v1.json` & `src/toolselect/catalog.py` | Implemented (Phase 2; wheel-bundled Phase 3) | Canonical 30-tool definitions, JSON Schema validation, SHA-256 hashing, MCP export |
+| `src/toolselect/cli.py` | Implemented (Phases 1–5.2) | CLI defaulting to `tools_v2.json` & `dataset-v1.1-draft` (explicit historical flags preserved) |
+| `catalog/tools_v2.json` & `catalog/tools_v1.json`, `src/toolselect/catalog.py` | Implemented (Phases 2, 5.1; wheel-bundled) | Canonical 30-tool definitions, `anyOf` + recursive arg schema validation, SHA-256 hashing, MCP export |
 | `docs/annotation_guidelines.md` | Implemented (Phases 2–3) | Labeling rules, provenance vs review status, boundary table |
-| `data/pilot/*`, `src/toolselect/{dataset,dedup,splits}.py` | Implemented (Phase 3; extended Phase 5) | Schema v1.0.0/v1.1.0 validation, lineage, contamination audits, union-find components, 5-way splits & role guards |
-| Expanded dataset & workflows | Implemented (Phase 5, **draft/unreviewed**) | `dataset_builder.py`, `review.py`, `challenge.py`, `configs/dataset_v1.yaml`, `data/v1_draft/*`, `data/challenge/manifest.json` (human review & challenge PENDING) |
-| Classical baselines | Implemented (Phase 4) | Keyword, TF-IDF + NB / Logistic Regression / Linear SVM (`baselines.py`, `evaluation.py`, `experiments.py`) |
+| `data/pilot/*`, `data/v1_draft/*`, `data/v1_1_draft/*`, `src/toolselect/{dataset,dedup,splits}.py` | Implemented (Phases 3, 5, 5.1, 5.2) | Schema v1.0.0/v1.1.0 validation, transitive exposure propagation, template-aware connected components, strict 5-way splits & role guards |
+| Expanded dataset & workflows | Implemented (Phases 5–5.2, **draft/unreviewed**) | `dataset_builder.py`, `remediate_v1_1.py`, hardened `review.py` (CSV pack + idempotent ledger), `challenge.py`, `data/challenge/manifest_v2.json` (human review & challenge PENDING) |
+| Classical baselines | Implemented (Phases 4 & 5.2) | Keyword, TF-IDF + NB / Logistic Regression / Linear SVM (`baselines.py`, `evaluation.py`, `experiments.py` w/ held-out `dev` & template-aware CV) |
 | Embeddings & neural heads | Planned (Phases 6–7) | Cached float32 MiniLM features, dense linear/MLP classifiers |
 | Calibration & policy | Planned (Phases 8–9) | Separate calibration/policy splits, OOD/ambiguity abstention |
 | Retrieval & ranker | Planned (Phase 10) | Pairwise `(request, tool description)` scoring for unseen tools |

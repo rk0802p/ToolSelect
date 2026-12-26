@@ -391,6 +391,8 @@ def test_cv_experiment_reproducibility_and_cli_predict(
                 "Find overdue invoices for Acme",
                 "--artifact",
                 str(art),
+                "--catalog",
+                str(CATALOG_PATH),
                 "--json",
             ]
         )

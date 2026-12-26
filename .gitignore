@@ -47,6 +47,7 @@ Desktop.ini
 # (Keep future small versioned configs, manifests, and summary metadata trackable)
 /artifacts/models/
 /artifacts/experiments/
+/artifacts/experiments_v1_1/
 /artifacts/checkpoints/
 /artifacts/onnx/
 /artifacts/embeddings/

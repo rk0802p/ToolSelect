@@ -1,6 +1,6 @@
 # ToolSelect Independent Human-Authored Challenge Set Protocol
 
-> **Current status:** `pending_human_contributions` (`record_count = 0`, `human_authored_count = 0`). Infrastructure, schema validation, neutral contributor instructions, overlap auditing, and split-role isolation are implemented in `src/toolselect/challenge.py`. No AI-generated queries are substituted for this set.
+> **Current status:** `pending_human_contributions` (`record_count = 0`, `human_authored_count = 0`). Current manifest: `data/challenge/manifest_v2.json` (`catalog/tools_v2.json`, v`2.0.0`, hash `f71daf4031ba...`). Historical v1 manifest preserved at `data/challenge/manifest.json`. Infrastructure, schema validation, neutral contributor instructions with target mix & submission JSONL template, overlap auditing, and split-role isolation are implemented in `src/toolselect/challenge.py`. No AI-generated queries are substituted for this set.
 
 ---
 

@@ -1,4 +1,4 @@
-"""Command-line interface for ToolSelect (Phase 4 classical ML baselines).
+"""Command-line interface for ToolSelect (Phase 5.2 quality gate & provisional v1.1 baselines).
 
 Only real, implemented commands are exposed here. Embedding, neural head,
 calibration, OOD, retrieval, sandbox, API, and ONNX commands will be added in
@@ -59,8 +59,10 @@ from toolselect.logging_utils import VALID_LOG_LEVELS, configure_logging
 from toolselect.review import (
     ReviewError,
     compute_cohens_kappa,
+    convert_review_csv_to_batch,
+    export_human_review_pack,
     export_review_batch,
-    import_review_batch,
+    import_review_batch_with_report,
     load_review_ledger,
 )
 from toolselect.splits import (
@@ -73,13 +75,29 @@ from toolselect.splits import (
 )
 
 DEFAULT_CONFIG_PATH = Path("configs/project.yaml")
-DEFAULT_BASELINE_CONFIG_PATH = Path("configs/baselines_v1.yaml")
 DEFAULT_DATASET_BUILD_CONFIG_PATH = Path("configs/dataset_v1.yaml")
-DEFAULT_DATASET_PATH = Path("data/pilot/pilot_v0_1.jsonl")
-DEFAULT_SPLIT_OUTPUT_PATH = Path("data/pilot/splits/pilot_v0_1_seed42.json")
-DEFAULT_V1_DATASET_PATH = Path("data/v1_draft/dataset_v1_0_draft.jsonl")
-DEFAULT_V1_SPLIT_PATH = Path("data/v1_draft/splits/dataset_v1_0_draft_5way_seed42.json")
-DEFAULT_EXPERIMENTS_DIR = Path("artifacts/experiments")
+
+# Current authoritative defaults (Phase 5.2: catalog v2 + dataset-v1.1-draft)
+DEFAULT_BASELINE_CONFIG_PATH = Path("configs/baselines_v1_1.yaml")
+DEFAULT_DATASET_PATH = Path("data/v1_1_draft/dataset_v1_1_draft.jsonl")
+DEFAULT_SPLIT_MANIFEST_PATH = Path("data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json")
+DEFAULT_REVIEW_BATCH_DIR = Path("data/v1_1_draft/review_batches")
+DEFAULT_REVIEW_LEDGER_PATH = Path("data/v1_1_draft/review_ledger.jsonl")
+DEFAULT_EXPERIMENTS_DIR = Path("artifacts/experiments_v1_1")
+
+# Preserved historical artifact paths (explicitly separated from current defaults)
+DEFAULT_HISTORICAL_PILOT_DATASET_PATH = Path("data/pilot/pilot_v0_1.jsonl")
+DEFAULT_HISTORICAL_PILOT_SPLIT_PATH = Path("data/pilot/splits/pilot_v0_1_seed42.json")
+DEFAULT_HISTORICAL_V1_0_DATASET_PATH = Path("data/v1_draft/dataset_v1_0_draft.jsonl")
+DEFAULT_HISTORICAL_V1_0_SPLIT_PATH = Path(
+    "data/v1_draft/splits/dataset_v1_0_draft_5way_seed42.json"
+)
+DEFAULT_HISTORICAL_PILOT_EXPERIMENTS_DIR = Path("artifacts/experiments")
+
+# Backward-compatible aliases (prefer explicit constants above)
+DEFAULT_SPLIT_OUTPUT_PATH = DEFAULT_HISTORICAL_PILOT_SPLIT_PATH
+DEFAULT_V1_DATASET_PATH = DEFAULT_DATASET_PATH
+DEFAULT_V1_SPLIT_PATH = DEFAULT_SPLIT_MANIFEST_PATH
 
 
 @contextmanager
@@ -103,7 +121,12 @@ def collect_runtime_info() -> dict[str, Any]:
         "platform": platform.platform(),
         "machine": platform.machine(),
         "cpu_count_logical": os.cpu_count(),
-        "phase_status": "Phase 5 expanded dataset (draft/unreviewed), review & 5-way splits",
+        "current_catalog": "catalog/tools_v2.json",
+        "current_dataset": "dataset-v1.1-draft (unreviewed)",
+        "phase_status": (
+            "Phase 5.2 quality gate (dataset-v1.1-draft + catalog/tools_v2.json, "
+            "human review pending, provisional v1.1 classical baselines)"
+        ),
     }
 
 
@@ -291,6 +314,7 @@ def _cmd_validate_dataset(args: argparse.Namespace) -> int:
         "status": "valid",
         "dataset_path": str(dataset_path),
         "catalog_path": catalog_path,
+        "catalog_version": catalog.catalog_version,
         "dataset_versions": stats["dataset_versions"],
         "dataset_hash": stats["dataset_hash"],
         "catalog_hash": stats["catalog_hash"],
@@ -303,6 +327,7 @@ def _cmd_validate_dataset(args: argparse.Namespace) -> int:
     else:
         print(f"Dataset valid: {dataset_path}")
         print(f"Versions:        {', '.join(stats['dataset_versions'])}")
+        print(f"Catalog:         {catalog.catalog_id} v{catalog.catalog_version} ({catalog_path})")
         print(f"Records:         {stats['record_count']} ({stats['unique_group_count']} groups)")
         print(f"Tools covered:   {stats['covered_tool_count']}/{len(catalog.tools)}")
         print(
@@ -428,6 +453,7 @@ def _cmd_split_dataset(args: argparse.Namespace) -> int:
     logger = configure_logging(args.log_level)
     dataset_path = Path(args.dataset)
     output_path = Path(args.output)
+    strict = bool(args.strict)
     try:
         with _load_cli_catalog(args.catalog) as (catalog, _, _):
             records = load_and_validate_dataset(dataset_path, catalog)
@@ -448,8 +474,11 @@ def _cmd_split_dataset(args: argparse.Namespace) -> int:
                 manifest,
                 records,
                 catalog,
-                require_no_missing_labels=args.require_full_coverage,
-                require_no_missing_tools=args.require_full_coverage,
+                require_no_missing_labels=args.require_full_coverage or strict,
+                require_no_missing_tools=args.require_full_coverage or strict,
+                check_contrastive_isolation=strict,
+                check_exposure_isolation=strict,
+                check_template_family_isolation=strict,
             )
             if errors:
                 logger.error("Split verification failed:\n  %s", "\n  ".join(errors))
@@ -460,21 +489,47 @@ def _cmd_split_dataset(args: argparse.Namespace) -> int:
         logger.error("%s", exc)
         return 1
 
+    contrast_spanning = manifest.summary.get("contrast_groups_spanning_splits", 0)
+    tf_spanning = manifest.summary.get("template_families_spanning_splits", 0)
+    checks_skipped = (
+        []
+        if strict
+        else [
+            "contrastive_isolation",
+            "exposure_isolation",
+            "template_family_isolation",
+        ]
+    )
     payload = {
         "status": "verified" if args.verify_only else "written",
+        "verification_mode": "strict" if strict else "basic_legacy_group_only",
+        "checks_skipped": checks_skipped,
+        "dataset_version": manifest.dataset_version,
+        "catalog_version": manifest.catalog_version,
         "manifest_path": str(output_path),
         "manifest_hash": manifest.content_hash(),
         "seed": manifest.seed,
         "algorithm": manifest.algorithm,
+        "contrast_groups_spanning_splits": contrast_spanning,
+        "template_families_spanning_splits": tf_spanning,
         "summary": manifest.summary,
     }
     if args.json:
         print(json.dumps(payload, indent=2))
     else:
         verb = "Verified" if args.verify_only else "Wrote"
-        print(f"{verb} split manifest: {output_path}")
+        print(
+            f"{verb} split manifest ({payload['verification_mode']}): {output_path} "
+            f"[dataset={manifest.dataset_version}, catalog={manifest.catalog_version}]"
+        )
         print(f"Algorithm:     {manifest.algorithm} (seed={manifest.seed})")
         print(f"Manifest hash: {payload['manifest_hash']}")
+        if checks_skipped:
+            print(
+                f"NOTE: Basic check skipped {checks_skipped}. "
+                f"Summary reports contrast_groups_spanning_splits={contrast_spanning}, "
+                f"template_families_spanning_splits={tf_spanning}. Pass --strict for full audit."
+            )
         for sname, sinfo in manifest.summary["splits"].items():
             print(
                 f"  {sname:<10} n={sinfo['example_count']:>3} "
@@ -508,7 +563,11 @@ def _cmd_train_baselines(args: argparse.Namespace) -> int:
             if suite.include_keyword_baseline and (
                 selected_names is None or "keyword_rules" in selected_names
             ):
-                logger.info("Running Model 0: keyword_rules (5-fold group CV, pilot_test sealed)")
+                logger.info(
+                    "Running Model 0: keyword_rules (%d-fold CV, sealed=%s)",
+                    n_folds,
+                    list(suite.sealed_splits),
+                )
                 runs.append(
                     run_cv_experiment(
                         experiment_id=f"{suite.suite_name}__keyword_rules",
@@ -519,7 +578,10 @@ def _cmd_train_baselines(args: argparse.Namespace) -> int:
                         catalog=catalog,
                         split_manifest=manifest,
                         include_splits=suite.include_splits,
+                        eval_split=suite.eval_split,
                         sealed_splits=suite.sealed_splits,
+                        include_needs_review=suite.include_needs_review,
+                        use_template_aware_kfold=suite.use_template_aware_kfold,
                         n_folds=n_folds,
                         seed=seed,
                         num_threads=num_threads,
@@ -534,7 +596,7 @@ def _cmd_train_baselines(args: argparse.Namespace) -> int:
                 if selected_names is not None and mcfg.name not in selected_names:
                     continue
                 logger.info(
-                    "Running %s (%s, %d-fold group CV)",
+                    "Running %s (%s, %d-fold CV)",
                     mcfg.name,
                     mcfg.model_family,
                     n_folds,
@@ -549,7 +611,10 @@ def _cmd_train_baselines(args: argparse.Namespace) -> int:
                         catalog=catalog,
                         split_manifest=manifest,
                         include_splits=suite.include_splits,
+                        eval_split=suite.eval_split,
                         sealed_splits=suite.sealed_splits,
+                        include_needs_review=suite.include_needs_review,
+                        use_template_aware_kfold=suite.use_template_aware_kfold,
                         n_folds=n_folds,
                         seed=seed,
                         num_threads=num_threads,
@@ -573,10 +638,13 @@ def _cmd_train_baselines(args: argparse.Namespace) -> int:
             "model_name": r["model_name"],
             "model_family": r["model_family"],
             "score_kind": r["score_kind"],
+            "dataset_version": r["dataset"]["version"],
+            "catalog_version": r["catalog"]["version"],
             "oof_macro_f1": r["oof_metrics"]["macro_f1"],
             "oof_accuracy": r["oof_metrics"]["accuracy"],
             "cv_macro_f1_mean": r["fold_summary"]["metrics"]["macro_f1"]["mean"],
             "cv_macro_f1_std": r["fold_summary"]["metrics"]["macro_f1"]["std"],
+            "dev_macro_f1": r["dev_metrics"]["macro_f1"] if r.get("dev_metrics") else None,
             "recall_at_3": r["oof_metrics"]["top_k_recall"]["recall_at_3"],
             "mrr": r["oof_metrics"]["mrr"],
             "conv_warnings": r["convergence_warnings_total"],
@@ -584,27 +652,35 @@ def _cmd_train_baselines(args: argparse.Namespace) -> int:
         }
         for r in runs
     ]
-    rows.sort(key=lambda item: (-item["oof_macro_f1"], -item["mrr"], item["model_name"]))
+    rows.sort(
+        key=lambda item: (
+            -(item["dev_macro_f1"] if item["dev_macro_f1"] is not None else item["oof_macro_f1"]),
+            -item["oof_macro_f1"],
+            item["model_name"],
+        )
+    )
 
     if args.json:
         print(json.dumps({"experiments_dir": str(output_dir), "results": rows}, indent=2))
     else:
         print(
             f"Completed {len(runs)} provisional baseline experiment(s) "
-            f"(pilot_test sealed) -> {output_dir}"
+            f"[dataset={rows[0]['dataset_version']}, catalog={rows[0]['catalog_version']}, "
+            f"sealed={list(suite.sealed_splits)}] -> {output_dir}"
         )
         print(
-            f"{'MODEL':<24} {'FAMILY':<20} {'OOF F1':>7} {'CV F1±STD':>14} "
-            f"{'ACC':>7} {'R@3':>7} {'MRR':>7} {'WARN':>4} {'P50ms':>7}"
+            f"{'MODEL':<24} {'FAMILY':<20} {'OOF F1':>7} {'DEV F1':>7} {'CV F1±STD':>14} "
+            f"{'R@3':>7} {'MRR':>7} {'WARN':>4} {'P50ms':>7}"
         )
         for row in rows:
             p50 = f"{row['warm_p50_ms']:.3f}" if row["warm_p50_ms"] is not None else "-"
+            df1 = f"{row['dev_macro_f1']:.4f}" if row["dev_macro_f1"] is not None else "-"
             print(
                 f"{row['model_name']:<24} {row['model_family']:<20} "
-                f"{row['oof_macro_f1']:>7.4f} "
+                f"{row['oof_macro_f1']:>7.4f} {df1:>7} "
                 f"{row['cv_macro_f1_mean']:>6.4f}±{row['cv_macro_f1_std']:<6.4f} "
-                f"{row['oof_accuracy']:>7.4f} {row['recall_at_3']:>7.4f} "
-                f"{row['mrr']:>7.4f} {row['conv_warnings']:>4} {p50:>7}"
+                f"{row['recall_at_3']:>7.4f} {row['mrr']:>7.4f} "
+                f"{row['conv_warnings']:>4} {p50:>7}"
             )
     return 0
 
@@ -976,6 +1052,7 @@ def _cmd_split_five_way(args: argparse.Namespace) -> int:
                 require_no_missing_tools=True,
                 check_contrastive_isolation=True,
                 check_exposure_isolation=True,
+                check_template_family_isolation=True,
             )
             if errors:
                 logger.error("Five-way split verification failed:\n  %s", "\n  ".join(errors))
@@ -988,6 +1065,9 @@ def _cmd_split_five_way(args: argparse.Namespace) -> int:
 
     payload = {
         "status": "verified" if args.verify_only else "written",
+        "verification_mode": "strict_five_way",
+        "dataset_version": manifest.dataset_version,
+        "catalog_version": manifest.catalog_version,
         "manifest_path": str(args.output),
         "manifest_hash": manifest.content_hash(),
         "algorithm": manifest.algorithm,
@@ -996,7 +1076,10 @@ def _cmd_split_five_way(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(payload, indent=2))
     else:
-        print(f"Five-way split ({payload['status']}): {args.output}")
+        print(
+            f"Five-way split ({payload['status']}, {payload['verification_mode']}): {args.output} "
+            f"[dataset={manifest.dataset_version}, catalog={manifest.catalog_version}]"
+        )
         print(f"Manifest hash: {payload['manifest_hash']}")
         for sname, sinfo in manifest.summary["splits"].items():
             print(
@@ -1005,6 +1088,7 @@ def _cmd_split_five_way(args: argparse.Namespace) -> int:
             )
         print(
             f"Contrastive spanning: {manifest.summary.get('contrast_groups_spanning_splits')} | "
+            f"Template spanning: {manifest.summary.get('template_families_spanning_splits')} | "
             f"Exposed in test: {manifest.summary.get('test_exposed_record_count')}"
         )
     return 0
@@ -1047,17 +1131,20 @@ def _cmd_import_review_batch(args: argparse.Namespace) -> int:
     try:
         with _load_cli_catalog(args.catalog) as (catalog, _, _):
             records = load_and_validate_dataset(args.dataset, catalog)
+            manifest = None
             sealed_ids: set[str] = set()
             if args.splits:
                 manifest = load_split_manifest(args.splits)
                 for sname in ("test", "pilot_test"):
                     sealed_ids.update(manifest.split_example_ids.get(sname, ()))
-            entries, errors = import_review_batch(
+            entries, skipped_identical, errors = import_review_batch_with_report(
                 args.batch,
                 records,
                 catalog,
                 ledger_path=args.ledger,
                 sealed_ids=sealed_ids,
+                split_manifest=manifest,
+                allow_sealed_import=args.allow_sealed,
             )
             if errors:
                 logger.error("Review import validation failed:\n  %s", "\n  ".join(errors[:20]))
@@ -1068,17 +1155,99 @@ def _cmd_import_review_batch(args: argparse.Namespace) -> int:
         logger.error("%s", exc)
         return 1
 
+    dataset_version = sorted({r.dataset_version for r in records})[0]
     payload = {
         "imported_count": len(entries),
+        "skipped_identical_count": skipped_identical,
         "ledger_total": len(all_ledger),
         "ledger_path": str(args.ledger),
+        "dataset_version": dataset_version,
+        "catalog_version": catalog.catalog_version,
         "cohens_kappa": kappa_info,
     }
     if args.json:
         print(json.dumps(payload, indent=2))
     else:
-        print(f"Imported {len(entries)} review verdict(s) into {args.ledger}")
+        print(
+            f"Imported {len(entries)} review verdict(s) "
+            f"(skipped_identical={skipped_identical}) into {args.ledger} "
+            f"[dataset={dataset_version}, catalog={catalog.catalog_version}]"
+        )
         print(f"Ledger total: {len(all_ledger)} | Kappa status: {kappa_info['status']}")
+    return 0
+
+
+def _cmd_export_human_review_pack(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    try:
+        with _load_cli_catalog(args.catalog) as (catalog, _, _):
+            records = load_and_validate_dataset(args.dataset, catalog)
+            manifest = load_split_manifest(args.splits)
+            summary = export_human_review_pack(
+                records,
+                catalog,
+                manifest,
+                existing_batch_path=args.batch,
+                automated_decisions_path=args.automated_decisions,
+                output_dir=args.output_dir,
+                exclude_splits=tuple(args.exclude_split),
+            )
+    except (CatalogError, DatasetError, SplitError, ReviewError, ValueError) as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(json.dumps(summary, indent=2))
+    else:
+        print(f"Exported human review pack -> {args.output_dir}")
+        print(
+            f"Non-test items: {summary['combined_non_test_review_count']} "
+            f"(batch01={summary['batch_01_non_test_count']}, "
+            f"extra_needs_review={summary['extra_needs_review_added']}, "
+            f"overlap={len(summary['overlap_batch_and_needs_review'])})"
+        )
+        print(
+            f"AI amend refs: {summary['automated_amendment_references']} | "
+            f"Sealed needs_review withheld: {summary['sealed_needs_review_count']}"
+        )
+    return 0
+
+
+def _cmd_convert_review_csv(args: argparse.Namespace) -> int:
+    logger = configure_logging(args.log_level)
+    try:
+        with _load_cli_catalog(args.catalog) as (catalog, _, _):
+            records = load_and_validate_dataset(args.dataset, catalog)
+            manifest = load_split_manifest(args.splits)
+            batch = convert_review_csv_to_batch(
+                args.csv,
+                records,
+                catalog,
+                manifest,
+                batch_name=args.batch_name,
+                output_path=args.output,
+            )
+    except (CatalogError, DatasetError, SplitError, ReviewError, ValueError) as exc:
+        logger.error("%s", exc)
+        return 1
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "status": "converted",
+                    "output_path": str(args.output),
+                    "batch_name": batch["batch_name"],
+                    "item_count": batch["item_count"],
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(
+            f"Converted {batch['item_count']} CSV rows -> {args.output} "
+            f"(batch={batch['batch_name']})"
+        )
     return 0
 
 
@@ -1140,7 +1309,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="toolselect",
         description=(
             "ToolSelect — CPU-first, trainable tool selection and routing engine "
-            "(Phase 5 expanded dataset, review workflow, challenge protocol & 5-way splits)."
+            "(Phase 5.2 quality gate: catalog v2, dataset-v1.1-draft, review pack & baselines)."
         ),
     )
     parser.add_argument(
@@ -1184,7 +1353,7 @@ def build_parser() -> argparse.ArgumentParser:
     validate_catalog_parser.add_argument(
         "--catalog",
         default=None,
-        help="Path to JSON tool catalog (default: repo catalog/tools_v1.json or bundled copy).",
+        help="Path to JSON tool catalog (default: repo catalog/tools_v2.json or bundled copy).",
     )
     validate_catalog_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     validate_catalog_parser.set_defaults(handler=_cmd_validate_catalog)
@@ -1196,7 +1365,7 @@ def build_parser() -> argparse.ArgumentParser:
     list_tools_parser.add_argument(
         "--catalog",
         default=None,
-        help="Path to JSON tool catalog (default: repo catalog/tools_v1.json or bundled copy).",
+        help="Path to JSON tool catalog (default: repo catalog/tools_v2.json or bundled copy).",
     )
     list_tools_parser.add_argument("--domain", help="Filter by domain identifier.")
     list_tools_parser.add_argument("--risk", choices=[level.value for level in RiskLevel])
@@ -1221,7 +1390,7 @@ def build_parser() -> argparse.ArgumentParser:
     show_tool_parser.add_argument(
         "--catalog",
         default=None,
-        help="Path to JSON tool catalog (default: repo catalog/tools_v1.json or bundled copy).",
+        help="Path to JSON tool catalog (default: repo catalog/tools_v2.json or bundled copy).",
     )
     output_group = show_tool_parser.add_mutually_exclusive_group()
     output_group.add_argument("--json", action="store_true", help="Emit full canonical JSON.")
@@ -1269,17 +1438,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     split_parser = subparsers.add_parser(
         "split-dataset",
-        help="Create or verify a deterministic group-aware split manifest.",
+        help="Create or verify a 3-way group-aware split manifest (historical pilot).",
     )
-    split_parser.add_argument("--dataset", default=str(DEFAULT_DATASET_PATH))
+    split_parser.add_argument("--dataset", default=str(DEFAULT_HISTORICAL_PILOT_DATASET_PATH))
     split_parser.add_argument("--catalog", default=None)
     split_parser.add_argument("--seed", type=int, default=42)
     split_parser.add_argument("--train-ratio", type=float, default=0.70)
     split_parser.add_argument("--dev-ratio", type=float, default=0.15)
     split_parser.add_argument("--test-ratio", type=float, default=0.15)
-    split_parser.add_argument("--output", default=str(DEFAULT_SPLIT_OUTPUT_PATH))
+    split_parser.add_argument("--output", default=str(DEFAULT_HISTORICAL_PILOT_SPLIT_PATH))
     split_parser.add_argument("--verify-only", action="store_true")
     split_parser.add_argument("--require-full-coverage", action="store_true")
+    split_parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Enforce coverage, contrastive, exposure, and template-family isolation checks.",
+    )
     split_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     split_parser.set_defaults(handler=_cmd_split_dataset)
 
@@ -1289,7 +1463,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     train_parser.add_argument("--config", default=str(DEFAULT_BASELINE_CONFIG_PATH))
     train_parser.add_argument("--dataset", default=str(DEFAULT_DATASET_PATH))
-    train_parser.add_argument("--splits", default=str(DEFAULT_SPLIT_OUTPUT_PATH))
+    train_parser.add_argument("--splits", default=str(DEFAULT_SPLIT_MANIFEST_PATH))
     train_parser.add_argument("--catalog", default=None)
     train_parser.add_argument("--output-dir", default=str(DEFAULT_EXPERIMENTS_DIR))
     train_parser.add_argument("--model", action="append", help="Optional model name filter.")
@@ -1395,11 +1569,11 @@ def build_parser() -> argparse.ArgumentParser:
     exp_rev_parser.add_argument("--dataset", default=str(DEFAULT_V1_DATASET_PATH))
     exp_rev_parser.add_argument("--splits", default=str(DEFAULT_V1_SPLIT_PATH))
     exp_rev_parser.add_argument("--catalog", default=None)
-    exp_rev_parser.add_argument("--batch-name", default="v1_dev_batch_01")
+    exp_rev_parser.add_argument("--batch-name", default="v1_1_dev_batch_01")
     exp_rev_parser.add_argument("--batch-size", type=int, default=120)
     exp_rev_parser.add_argument("--seed", type=int, default=42)
     exp_rev_parser.add_argument("--exclude-split", action="append", default=["test", "pilot_test"])
-    exp_rev_parser.add_argument("--output-dir", default="data/v1_draft/review_batches")
+    exp_rev_parser.add_argument("--output-dir", default=str(DEFAULT_REVIEW_BATCH_DIR))
     exp_rev_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     exp_rev_parser.set_defaults(handler=_cmd_export_review_batch)
 
@@ -1408,12 +1582,46 @@ def build_parser() -> argparse.ArgumentParser:
         help="Validate and append completed human review verdicts to an immutable ledger.",
     )
     imp_rev_parser.add_argument("--batch", required=True)
-    imp_rev_parser.add_argument("--ledger", default="data/v1_draft/review_ledger.jsonl")
+    imp_rev_parser.add_argument("--ledger", default=str(DEFAULT_REVIEW_LEDGER_PATH))
     imp_rev_parser.add_argument("--dataset", default=str(DEFAULT_V1_DATASET_PATH))
     imp_rev_parser.add_argument("--splits", default=str(DEFAULT_V1_SPLIT_PATH))
     imp_rev_parser.add_argument("--catalog", default=None)
+    imp_rev_parser.add_argument(
+        "--allow-sealed",
+        action="store_true",
+        help="Allow importing verdicts for sealed test/pilot_test items (independent adjudicator).",
+    )
     imp_rev_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
     imp_rev_parser.set_defaults(handler=_cmd_import_review_batch)
+
+    pack_parser = subparsers.add_parser(
+        "export-human-review-pack",
+        help="Export blind first-pass CSV, adjudication CSV, and Markdown guide (no sealed test).",
+    )
+    pack_parser.add_argument("--dataset", default=str(DEFAULT_DATASET_PATH))
+    pack_parser.add_argument("--splits", default=str(DEFAULT_SPLIT_MANIFEST_PATH))
+    pack_parser.add_argument("--catalog", default=None)
+    pack_parser.add_argument(
+        "--batch", default=str(DEFAULT_REVIEW_BATCH_DIR / "v1_1_dev_batch_01.json")
+    )
+    pack_parser.add_argument("--automated-decisions", default=None)
+    pack_parser.add_argument("--exclude-split", action="append", default=["test", "pilot_test"])
+    pack_parser.add_argument("--output-dir", default="artifacts/tmp/phase5_2_human_review")
+    pack_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    pack_parser.set_defaults(handler=_cmd_export_human_review_pack)
+
+    csv_conv_parser = subparsers.add_parser(
+        "convert-review-csv",
+        help="Convert a human-completed adjudication CSV into a validated review batch JSON.",
+    )
+    csv_conv_parser.add_argument("--csv", required=True)
+    csv_conv_parser.add_argument("--dataset", default=str(DEFAULT_DATASET_PATH))
+    csv_conv_parser.add_argument("--splits", default=str(DEFAULT_SPLIT_MANIFEST_PATH))
+    csv_conv_parser.add_argument("--catalog", default=None)
+    csv_conv_parser.add_argument("--batch-name", default="v1_1_phase5_2_owner_pass")
+    csv_conv_parser.add_argument("--output", required=True)
+    csv_conv_parser.add_argument("--json", action="store_true", help="Emit JSON output.")
+    csv_conv_parser.set_defaults(handler=_cmd_convert_review_csv)
 
     val_ch_parser = subparsers.add_parser(
         "validate-challenge",

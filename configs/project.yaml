@@ -1,19 +1,25 @@
-# ToolSelect base project configuration (Phase 4 classical baselines)
+# ToolSelect base project configuration (Phase 5.2 quality gate & provisional v1.1 baselines)
 # Paths are relative to the repository root (no machine-specific absolute paths).
 
 project:
   name: "ToolSelect"
-  stage: "phase-5-expanded-dataset-draft"
+  stage: "phase-5.2-quality-gate-provisional"
   description: "CPU-first, trainable tool selection and routing engine for AI agents"
 
 paths:
   catalog_dir: "catalog"
-  catalog_file: "catalog/tools_v1.json"
+  catalog_file: "catalog/tools_v2.json"
+  historical_v1_catalog_file: "catalog/tools_v1.json"
   data_dir: "data"
+  current_dataset_file: "data/v1_1_draft/dataset_v1_1_draft.jsonl"
+  current_splits_dir: "data/v1_1_draft/splits"
+  current_split_manifest: "data/v1_1_draft/splits/dataset_v1_1_draft_5way_seed42.json"
+  # Preserved historical Phase 3 pilot (not current default)
   pilot_dataset_file: "data/pilot/pilot_v0_1.jsonl"
   pilot_splits_dir: "data/pilot/splits"
   artifacts_dir: "artifacts"
-  experiments_dir: "artifacts/experiments"
+  experiments_dir: "artifacts/experiments_v1_1"
+  historical_pilot_experiments_dir: "artifacts/experiments"
 
 runtime:
   device: "cpu"

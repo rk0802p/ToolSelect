@@ -662,17 +662,30 @@ def assign_group_kfold(
     *,
     n_folds: int = 5,
     seed: int = 42,
+    include_template_families: bool = False,
 ) -> dict[int, tuple[str, ...]]:
     """Assign records to ``n_folds`` deterministic group-aware folds."""
     if n_folds < 2:
         raise SplitError("n_folds must be >= 2.")
     ordered = sorted(records, key=lambda r: r.example_id)
-    unique_groups = {r.group_id for r in ordered}
-    if len(unique_groups) < n_folds:
-        raise SplitError(f"Dataset has only {len(unique_groups)} group(s) for {n_folds} folds.")
+    unit_map = (
+        build_group_components(
+            ordered,
+            include_contrast_groups=True,
+            include_parent_lineage=True,
+            include_template_families=True,
+        )
+        if include_template_families
+        else None
+    )
+    unique_units = set(unit_map.values()) if unit_map is not None else {r.group_id for r in ordered}
+    if len(unique_units) < n_folds:
+        raise SplitError(
+            f"Dataset has only {len(unique_units)} atomic unit(s) for {n_folds} folds."
+        )
     names = [f"fold_{i}" for i in range(n_folds)]
     ratios = dict.fromkeys(names, 1.0 / n_folds)
-    split_eids, _ = _assign_groups_greedy(ordered, names, ratios, seed)
+    split_eids, _ = _assign_groups_greedy(ordered, names, ratios, seed, unit_map=unit_map)
     return {i: split_eids[f"fold_{i}"] for i in range(n_folds)}
 
 

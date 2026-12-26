@@ -94,10 +94,15 @@ def _make_record(
 
 
 def test_bundled_catalog_matches_repository_catalog() -> None:
-    repo_cat = load_catalog(CATALOG_PATH)
-    bundled_cat = load_bundled_catalog()
-    assert bundled_cat.content_hash() == repo_cat.content_hash()
-    assert bundled_cat.tool_ids == repo_cat.tool_ids
+    v1_repo_cat = load_catalog(CATALOG_PATH)
+    v1_bundled_cat = load_bundled_catalog("tools_v1.json")
+    assert v1_bundled_cat.content_hash() == v1_repo_cat.content_hash()
+    assert v1_bundled_cat.tool_ids == v1_repo_cat.tool_ids
+
+    v2_repo_cat = load_catalog(REPO_ROOT / "catalog" / "tools_v2.json")
+    v2_bundled_cat = load_bundled_catalog()
+    assert v2_bundled_cat.content_hash() == v2_repo_cat.content_hash()
+    assert v2_bundled_cat.catalog_version == "2.0.0"
 
 
 def test_field_partition_and_model_input_guard() -> None:
@@ -421,8 +426,25 @@ def test_cli_dataset_commands_and_bundled_catalog_default(
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
 ) -> None:
+    # Default commands target current dataset-v1.1-draft + catalog/tools_v2.json
+    assert main(["validate-dataset", "--require-all-tools", "--json"]) == 0
+    cur_out = json.loads(capsys.readouterr().out)
+    assert cur_out["dataset_versions"] == ["dataset-v1.1-draft"]
+    assert cur_out["catalog_version"] == "2.0.0"
+
+    # Historical pilot requires explicit --catalog catalog/tools_v1.json
     assert (
-        main(["validate-dataset", "--dataset", str(PILOT_PATH), "--require-all-tools", "--json"])
+        main(
+            [
+                "validate-dataset",
+                "--dataset",
+                str(PILOT_PATH),
+                "--catalog",
+                str(CATALOG_PATH),
+                "--require-all-tools",
+                "--json",
+            ]
+        )
         == 0
     )
     v_out = json.loads(capsys.readouterr().out)
@@ -436,6 +458,8 @@ def test_cli_dataset_commands_and_bundled_catalog_default(
                 "dataset-stats",
                 "--dataset",
                 str(PILOT_PATH),
+                "--catalog",
+                str(CATALOG_PATH),
                 "--splits",
                 str(SPLIT_PATH),
                 "--json",
@@ -447,7 +471,19 @@ def test_cli_dataset_commands_and_bundled_catalog_default(
     assert s_out["label_type_counts"]["single_tool"] == 500
     assert "split_summary" in s_out
 
-    assert main(["audit-dataset", "--dataset", str(PILOT_PATH), "--json"]) == 0
+    assert (
+        main(
+            [
+                "audit-dataset",
+                "--dataset",
+                str(PILOT_PATH),
+                "--catalog",
+                str(CATALOG_PATH),
+                "--json",
+            ]
+        )
+        == 0
+    )
     a_out = json.loads(capsys.readouterr().out)
     assert a_out["has_blocking_issues"] is False
 
@@ -457,6 +493,8 @@ def test_cli_dataset_commands_and_bundled_catalog_default(
                 "split-dataset",
                 "--dataset",
                 str(PILOT_PATH),
+                "--catalog",
+                str(CATALOG_PATH),
                 "--output",
                 str(SPLIT_PATH),
                 "--verify-only",
@@ -468,6 +506,8 @@ def test_cli_dataset_commands_and_bundled_catalog_default(
     )
     sp_out = json.loads(capsys.readouterr().out)
     assert sp_out["status"] == "verified"
+    assert sp_out["verification_mode"] == "basic_legacy_group_only"
+    assert sp_out["contrast_groups_spanning_splits"] == 2
 
     missing_ds = tmp_path / "missing.jsonl"
     assert main(["--log-level", "ERROR", "validate-dataset", "--dataset", str(missing_ds)]) == 1
