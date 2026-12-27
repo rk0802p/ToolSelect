@@ -1,0 +1,42 @@
+# Minimal sparse-only calibration config for fresh-clone local bootstrap.
+# Fits temperature scaling for the default svm_wordchar_c1_hinge model without
+# requiring PyTorch neural artifacts or MiniLM embedding caches.
+# Does NOT touch policy, test, or pilot_test splits.
+
+suite_name: "bootstrap_calibration_svm_v1_3"
+calibration_split: "calibration"
+sealed_splits:
+  - "policy"
+  - "test"
+  - "pilot_test"
+
+dataset_file: "data/v1_3_draft/dataset_v1_3_draft.jsonl"
+catalog_file: "catalog/tools_v2.json"
+split_manifest_file: "data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json"
+output_dir: "artifacts/calibration_phase8"
+
+cross_fit:
+  n_folds: 5
+  seed: 42
+  include_template_families: true
+
+metrics:
+  n_bins: 10
+  adaptive_n_bins: 10
+  min_per_class_support: 10
+  n_bootstrap: 500
+  bootstrap_seed: 42
+  primary_selection_metric: "nll"
+
+candidates:
+  - id: "svm_wordchar_c1_hinge"
+    artifact_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__svm_wordchar_c1_hinge"
+    model_kind: "classical_sklearn"
+    score_kind: "decision_function"
+    requires_embeddings: false
+    exploratory_seed_selected: false
+    selection_rationale: "Minimal local bootstrap candidate (matches Phase 15 primary sparse SVM)."
+    methods:
+      - "softmax_reference"
+      - "temperature_scaling"
+      - "platt_sigmoid_shared"

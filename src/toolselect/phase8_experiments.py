@@ -106,8 +106,8 @@ class CalibrationSuiteConfig(BaseModel):
     dataset_file: str
     catalog_file: str
     split_manifest_file: str
-    embeddings_config_file: str
-    calibration_cache_dir: str
+    embeddings_config_file: str | None = None
+    calibration_cache_dir: str | None = None
     output_dir: str = "artifacts/calibration_phase8"
     cross_fit: CrossFitConfig = Field(default_factory=CrossFitConfig)
     metrics: MetricsConfig = Field(default_factory=MetricsConfig)
@@ -362,33 +362,50 @@ def run_phase8_calibration_suite(
     if len(cal_records) != len(cal_ids):
         raise CalibrationError("Calibration split manifest references missing dataset records.")
 
-    emb_cfg = load_embedding_config(config.embeddings_config_file)
-    cached_ids, cached_matrix, cache_manifest = load_cached_embeddings(
-        config.calibration_cache_dir,
-        expected_dataset_hash=ds_hash,
-        expected_catalog_hash=cat_hash,
-        expected_split_manifest_hash=split_hash,
-        expected_spec_hash=emb_cfg.spec_hash(),
-        expected_example_ids=[r.example_id for r in cal_records],
-    )
-    id_to_row = {eid: idx for idx, eid in enumerate(cached_ids)}
-
-    sup_records = [r for r in cal_records if r.label_type.value in SUPPORTED_LABEL_TYPES]
-    non_sup_records = [r for r in cal_records if r.label_type.value not in SUPPORTED_LABEL_TYPES]
-    if not sup_records:
-        raise CalibrationError("No supported records found in calibration split.")
+    needs_embeddings = any(c.requires_embeddings for c in config.candidates)
+    sup_embeddings: np.ndarray | None = None
+    non_sup_embeddings: np.ndarray | None = None
+    cache_manifest: dict[str, Any] | None = None
+    if needs_embeddings:
+        if not config.embeddings_config_file or not config.calibration_cache_dir:
+            raise CalibrationError(
+                "embeddings_config_file and calibration_cache_dir are required when any "
+                "candidate has requires_embeddings=true."
+            )
+        emb_cfg = load_embedding_config(config.embeddings_config_file)
+        cached_ids, cached_matrix, cache_manifest = load_cached_embeddings(
+            config.calibration_cache_dir,
+            expected_dataset_hash=ds_hash,
+            expected_catalog_hash=cat_hash,
+            expected_split_manifest_hash=split_hash,
+            expected_spec_hash=emb_cfg.spec_hash(),
+            expected_example_ids=[r.example_id for r in cal_records],
+        )
+        id_to_row = {eid: idx for idx, eid in enumerate(cached_ids)}
+        sup_records = [r for r in cal_records if r.label_type.value in SUPPORTED_LABEL_TYPES]
+        non_sup_records = [
+            r for r in cal_records if r.label_type.value not in SUPPORTED_LABEL_TYPES
+        ]
+        if not sup_records:
+            raise CalibrationError("No supported records found in calibration split.")
+        sup_embeddings = np.asarray(
+            cached_matrix[[id_to_row[r.example_id] for r in sup_records]], dtype=np.float32
+        )
+        non_sup_embeddings = np.asarray(
+            cached_matrix[[id_to_row[r.example_id] for r in non_sup_records]], dtype=np.float32
+        )
+    else:
+        sup_records = [r for r in cal_records if r.label_type.value in SUPPORTED_LABEL_TYPES]
+        non_sup_records = [
+            r for r in cal_records if r.label_type.value not in SUPPORTED_LABEL_TYPES
+        ]
+        if not sup_records:
+            raise CalibrationError("No supported records found in calibration split.")
 
     expected_labels = sorted(t.tool_id for t in catalog.tools)
     label_to_idx = {lbl: idx for idx, lbl in enumerate(expected_labels)}
     y_sup_idx = np.asarray([label_to_idx[str(r.target_tool)] for r in sup_records], dtype=np.int64)
     sup_idx_by_id = {r.example_id: i for i, r in enumerate(sup_records)}
-
-    sup_embeddings = np.asarray(
-        cached_matrix[[id_to_row[r.example_id] for r in sup_records]], dtype=np.float32
-    )
-    non_sup_embeddings = np.asarray(
-        cached_matrix[[id_to_row[r.example_id] for r in non_sup_records]], dtype=np.float32
-    )
 
     # Identical 5-fold group-aware cross-fit splits across every candidate model.
     folds_example_ids = assign_group_kfold(
@@ -518,7 +535,7 @@ def run_phase8_calibration_suite(
             "base_model_artifact_hash": base_hash,
             "base_model_size_bytes": base_bytes,
             "encoder_spec_hash": cache_manifest["encoder"]["spec_hash"]
-            if cand.requires_embeddings
+            if (cand.requires_embeddings and cache_manifest is not None)
             else None,
             "calibration_supported_count": n_sup,
             "calibration_non_supported_count": len(non_sup_records),

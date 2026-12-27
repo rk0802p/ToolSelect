@@ -1,0 +1,53 @@
+# Minimal sparse-only OOD & abstention policy config for fresh-clone local bootstrap.
+# Fits sparse uncertainty/similarity OOD signals for svm_wordchar_c1_hinge without
+# requiring PyTorch neural artifacts or MiniLM embedding caches.
+# test and pilot_test remain strictly sealed.
+
+suite_name: "bootstrap_ood_policy_svm_v1_3"
+train_split: "train"
+dev_split: "dev"
+policy_split: "policy"
+sealed_splits:
+  - "test"
+  - "pilot_test"
+
+dataset_file: "data/v1_3_draft/dataset_v1_3_draft.jsonl"
+catalog_file: "catalog/tools_v2.json"
+split_manifest_file: "data/v1_3_draft/splits/dataset_v1_3_draft_5way_seed42.json"
+output_dir: "artifacts/ood_policy_phase9"
+
+candidates:
+  - id: "svm_wordchar_c1_hinge"
+    base_model_dir: "artifacts/experiments_v1_3/phase5_4_v1_3_draft__svm_wordchar_c1_hinge"
+    calibrator_artifact: "artifacts/calibration_phase8/svm_wordchar_c1_hinge/calibrator.json"
+    model_kind: "classical_sklearn"
+    score_kind: "decision_function"
+    requires_embeddings: false
+    energy_compatible: true
+    baseline_config_name: "svm_wordchar_c1_hinge"
+    rationale: "Minimal local bootstrap candidate (matches Phase 15 primary sparse SVM)."
+
+ood:
+  n_oof_folds: 5
+  seed: 42
+  knn_k: 5
+  include_template_families: true
+  use_sparse_tfidf_similarity: true
+  use_minilm_similarity: false
+  detectors:
+    - "ood_lr_uncertainty"
+    - "ood_lr_full"
+    - "ood_rf_full"
+    - "nonsup_subtype_lr"
+
+policy:
+  n_cross_fit_folds: 5
+  seed: 42
+  target_supported_coverage_levels: [0.50, 0.70, 0.80, 0.90]
+  max_unsupported_far_targets: [0.05, 0.10, 0.20]
+  default_max_unsupported_far: 0.10
+  margin_grid: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40]
+  threshold_grid_points: 41
+  n_bootstrap: 500
+  bootstrap_seed: 42
+  conservative_missing_args: true

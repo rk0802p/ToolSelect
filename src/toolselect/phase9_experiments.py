@@ -128,10 +128,10 @@ class Phase9SuiteConfig(BaseModel):
     dataset_file: str
     catalog_file: str
     split_manifest_file: str
-    embeddings_config_file: str
-    train_cache_dir: str
-    dev_cache_dir: str
-    policy_cache_dir: str
+    embeddings_config_file: str | None = None
+    train_cache_dir: str | None = None
+    dev_cache_dir: str | None = None
+    policy_cache_dir: str | None = None
     output_dir: str = "artifacts/ood_policy_phase9"
     candidates: tuple[Phase9CandidateConfig, ...]
     ood: Phase9OODConfig = Field(default_factory=Phase9OODConfig)
@@ -256,7 +256,7 @@ def _compute_train_oof_raw_scores(
     train_records: Sequence[DatasetRecord],
     train_y_sup: np.ndarray,
     train_groups: Sequence[str],
-    train_embeddings: np.ndarray,
+    train_embeddings: np.ndarray | None,
     expected_labels: Sequence[str],
     n_folds: int,
     seed: int,
@@ -291,8 +291,8 @@ def _compute_train_oof_raw_scores(
 
     sup_texts = [train_records[int(i)].text for i in sup_idx]
     ns_texts = [train_records[int(i)].text for i in ns_idx]
-    sup_embs = train_embeddings[sup_idx]
-    ns_embs = train_embeddings[ns_idx]
+    sup_embs = train_embeddings[sup_idx] if train_embeddings is not None else None
+    ns_embs = train_embeddings[ns_idx] if train_embeddings is not None else None
 
     if candidate.model_kind == "classical_sklearn":
         base_model, _ = load_model_artifact(base_dir / "model.joblib")
@@ -313,6 +313,8 @@ def _compute_train_oof_raw_scores(
         return raw_out
 
     if candidate.model_kind == "dense_sklearn":
+        if sup_embs is None or ns_embs is None:
+            raise PolicyError(f"Dense model {candidate.id} requires train embeddings.")
         base_model = DenseSklearnClassifier.load(base_dir / "model.joblib")
         for fold_idx in range(n_folds):
             val_local = np.array([f == fold_idx for f in folds], dtype=bool)
@@ -334,6 +336,9 @@ def _compute_train_oof_raw_scores(
 
     # PyTorch neural candidate: retrain cloned NeuralModelConfig on each fold.
     from toolselect.neural import NeuralModelConfig, NeuralToolClassifier
+
+    if sup_embs is None or ns_embs is None:
+        raise PolicyError(f"Neural model {candidate.id} requires train embeddings.")
 
     meta = json.loads((base_dir / "model" / "model_meta.json").read_text(encoding="utf-8"))
     base_cfg_dict = dict(meta["config"])
@@ -400,32 +405,53 @@ def run_phase9_suite(
     split_manifest = load_split_manifest(cfg.split_manifest_file)
     split_manifest_hash = split_manifest.content_hash()
     records_by_id = {r.example_id: r for r in records}
-    emb_cfg = load_embedding_config(cfg.embeddings_config_file)
-
-    train_ids, train_emb, _train_emb_meta = load_cached_embeddings(
-        cfg.train_cache_dir,
-        expected_dataset_hash=dataset_hash,
-        expected_catalog_hash=catalog.content_hash(),
-        expected_split_manifest_hash=split_manifest_hash,
-        expected_spec_hash=emb_cfg.spec_hash(),
-        expected_example_ids=sorted(split_manifest.split_example_ids[cfg.train_split]),
+    needs_embeddings = bool(cfg.ood.use_minilm_similarity) or any(
+        c.requires_embeddings for c in cfg.candidates
     )
-    dev_ids, dev_emb, _ = load_cached_embeddings(
-        cfg.dev_cache_dir,
-        expected_dataset_hash=dataset_hash,
-        expected_catalog_hash=catalog.content_hash(),
-        expected_split_manifest_hash=split_manifest_hash,
-        expected_spec_hash=emb_cfg.spec_hash(),
-        expected_example_ids=sorted(split_manifest.split_example_ids[cfg.dev_split]),
-    )
-    policy_ids, policy_emb, _ = load_cached_embeddings(
-        cfg.policy_cache_dir,
-        expected_dataset_hash=dataset_hash,
-        expected_catalog_hash=catalog.content_hash(),
-        expected_split_manifest_hash=split_manifest_hash,
-        expected_spec_hash=emb_cfg.spec_hash(),
-        expected_example_ids=sorted(split_manifest.split_example_ids[cfg.policy_split]),
-    )
+    emb_cfg = None
+    train_emb: np.ndarray | None = None
+    dev_emb: np.ndarray | None = None
+    policy_emb: np.ndarray | None = None
+    if needs_embeddings:
+        if (
+            not cfg.embeddings_config_file
+            or not cfg.train_cache_dir
+            or not cfg.dev_cache_dir
+            or not cfg.policy_cache_dir
+        ):
+            raise PolicyError(
+                "embeddings_config_file and train/dev/policy cache dirs are required when "
+                "use_minilm_similarity=true or any candidate requires_embeddings=true."
+            )
+        emb_cfg = load_embedding_config(cfg.embeddings_config_file)
+        train_ids, train_emb, _train_emb_meta = load_cached_embeddings(
+            cfg.train_cache_dir,
+            expected_dataset_hash=dataset_hash,
+            expected_catalog_hash=catalog.content_hash(),
+            expected_split_manifest_hash=split_manifest_hash,
+            expected_spec_hash=emb_cfg.spec_hash(),
+            expected_example_ids=sorted(split_manifest.split_example_ids[cfg.train_split]),
+        )
+        dev_ids, dev_emb, _ = load_cached_embeddings(
+            cfg.dev_cache_dir,
+            expected_dataset_hash=dataset_hash,
+            expected_catalog_hash=catalog.content_hash(),
+            expected_split_manifest_hash=split_manifest_hash,
+            expected_spec_hash=emb_cfg.spec_hash(),
+            expected_example_ids=sorted(split_manifest.split_example_ids[cfg.dev_split]),
+        )
+        policy_ids, policy_emb, _ = load_cached_embeddings(
+            cfg.policy_cache_dir,
+            expected_dataset_hash=dataset_hash,
+            expected_catalog_hash=catalog.content_hash(),
+            expected_split_manifest_hash=split_manifest_hash,
+            expected_spec_hash=emb_cfg.spec_hash(),
+            expected_example_ids=sorted(split_manifest.split_example_ids[cfg.policy_split]),
+        )
+    else:
+        train_ids = sorted(split_manifest.split_example_ids[cfg.train_split])
+        dev_ids = sorted(split_manifest.split_example_ids[cfg.dev_split])
+        policy_ids = sorted(split_manifest.split_example_ids[cfg.policy_split])
 
     train_recs, y_train_sup, train_lt, _train_gold, train_grp = _align_split(
         records_by_id, train_ids
@@ -442,7 +468,11 @@ def run_phase9_suite(
         labels=[str(train_recs[int(i)].target_tool) for i in sup_tr_idx],
         group_ids=[train_grp[int(i)] for i in sup_tr_idx],
         classes=expected_labels,
-        minilm_embeddings=train_emb[sup_tr_idx],
+        minilm_embeddings=(
+            train_emb[sup_tr_idx]
+            if (cfg.ood.use_minilm_similarity and train_emb is not None)
+            else None
+        ),
         use_sparse=cfg.ood.use_sparse_tfidf_similarity,
         use_minilm=cfg.ood.use_minilm_similarity,
         knn_k=cfg.ood.knn_k,
@@ -547,7 +577,11 @@ def run_phase9_suite(
             feature_names=feat_names,
             y_train_supported=y_train_sup,
             train_label_types=train_lt,
-            train_minilm_supported=train_emb[sup_tr_idx] if cfg.ood.use_minilm_similarity else None,
+            train_minilm_supported=(
+                train_emb[sup_tr_idx]
+                if (cfg.ood.use_minilm_similarity and train_emb is not None)
+                else None
+            ),
             seed=cfg.ood.seed,
         )
         detector_fit_ms = (time.perf_counter() - t_fit_start) * 1000.0
@@ -686,7 +720,7 @@ def run_phase9_suite(
             "catalog_version": catalog.catalog_version,
             "catalog_hash": catalog.content_hash(),
             "split_manifest_hash": split_manifest_hash,
-            "encoder_spec_hash": emb_cfg.spec_hash(),
+            "encoder_spec_hash": emb_cfg.spec_hash() if emb_cfg is not None else None,
             "classes": expected_labels,
             "feature_names": list(feat_names),
             "selected_primary_ood_signal": selected_signal,
