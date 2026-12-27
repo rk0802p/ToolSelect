@@ -127,6 +127,22 @@ def execute_tool(
         idempotency_key=body.idempotency_key,
         correlation_id=get_correlation_id(request),
     )
+    telemetry = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None:
+        conf_ev = None
+        if result.status == ExecutionStatus.CONFIRMATION_REQUIRED:
+            conf_ev = "required"
+        elif result.status in {
+            ExecutionStatus.CONFIRMATION_EXPIRED,
+            ExecutionStatus.CONFIRMATION_INVALID,
+        }:
+            conf_ev = "rejected"
+        telemetry.record_execution_outcome(
+            status=result.status.value,
+            duration_ms=getattr(result, "duration_ms", None),
+            confirmation_event=conf_ev,
+        )
+    request.state.outcome = result.status.value
     http_code = _STATUS_TO_HTTP.get(result.status, 200)
     return JSONResponse(
         status_code=http_code,
@@ -152,6 +168,15 @@ def confirm_and_execute(
         idempotency_key=body.idempotency_key,
         correlation_id=get_correlation_id(request),
     )
+    telemetry = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None:
+        conf_ev = "consumed" if result.status == ExecutionStatus.SUCCESS else "rejected"
+        telemetry.record_execution_outcome(
+            status=result.status.value,
+            duration_ms=getattr(result, "duration_ms", None),
+            confirmation_event=conf_ev,
+        )
+    request.state.outcome = result.status.value
     http_code = _STATUS_TO_HTTP.get(result.status, 200)
     return JSONResponse(
         status_code=http_code,

@@ -95,6 +95,7 @@ class ModelRegistry:
                 f"Unsupported inference_runtime: {self.settings.inference_runtime!r}"
             )
         # Lifecycle metadata
+        self.active_bundle_id: str | None = None
         self.model_version: str | None = None
         self.policy_version: str | None = None
         self.startup_ms: float | None = None
@@ -214,6 +215,7 @@ class ModelRegistry:
             )
             self.model_version = f"{meta['candidate_id']}+{meta['calibrator_method']}"
             self.policy_version = f"phase9_v1_{meta['artifact_sha256'][:8]}"
+            self.active_bundle_id = f"{meta['candidate_id']}__{meta['artifact_sha256'][:8]}"
             self.components["policy_classifier"] = ComponentStatus(
                 status="loaded",
                 detail=(
@@ -452,6 +454,135 @@ class ModelRegistry:
             reference_datetime=reference_datetime,
             slot_tagger=self.slot_tagger,
         )
+
+    def activate_policy_bundle(
+        self, policy_artifact_path: Path, *, bundle_id: str | None = None
+    ) -> dict[str, Any]:
+        """Atomically verify, load, and swap the active policy/classifier bundle.
+
+        Loads all new components BEFORE mutating live attributes under ``self._lock``
+        so concurrent requests never observe a partially switched bundle.
+        """
+        if self.catalog is None:
+            raise ModelLifecycleError("Catalog unavailable; cannot activate bundle.")
+
+        meta, thresholds, ood_bundle, ref_index = load_policy_artifact(
+            policy_artifact_path,
+            expected_catalog_hash=self.catalog.content_hash(),
+        )
+        calibrator, _cal_labels, _cal_meta = load_calibrator_artifact(
+            meta["calibrator_artifact"],
+            expected_dataset_hash=meta["dataset_hash"],
+            expected_catalog_hash=meta["catalog_hash"],
+        )
+        classes = list(meta["classes"])
+        model_kind = str(meta["model_kind"])
+        score_kind = ScoreKind(meta["score_kind"])
+        base_dir = Path(meta["base_model_dir"])
+
+        if model_kind == "classical_sklearn":
+            new_model, _m_meta = load_model_artifact(base_dir / "model.joblib")
+            if list(new_model.classes_) != classes:
+                raise ModelLifecycleError("Classifier class ordering mismatch.")
+            actual_sk = (
+                new_model.score_kind() if callable(new_model.score_kind) else new_model.score_kind
+            )
+        elif model_kind == "dense_sklearn":
+            new_model = DenseSklearnClassifier.load(base_dir / "model.joblib")
+            if list(new_model.labels) != classes:
+                raise ModelLifecycleError("Dense classifier class ordering mismatch.")
+            actual_sk = (
+                new_model.score_kind() if callable(new_model.score_kind) else new_model.score_kind
+            )
+        elif model_kind in {"neural_pytorch", "pytorch_neural"}:
+            from toolselect.neural import NeuralToolClassifier
+
+            new_model = NeuralToolClassifier.load(base_dir / "model")
+            if list(new_model.labels) != classes:
+                raise ModelLifecycleError("Neural classifier class ordering mismatch.")
+            actual_sk = score_kind
+        else:
+            raise ModelLifecycleError(f"Unsupported model_kind: {model_kind!r}")
+
+        if self.settings.prune_unused_ood_features:
+            deps = resolve_ood_dependencies(
+                primary_ood_signal=thresholds.primary_ood_signal,
+                requires_embeddings=bool(meta["requires_embeddings"]),
+                has_ref_index_embeddings=bool(ref_index.minilm_train_matrix is not None),
+            )
+            needs_emb = deps.needs_embeddings
+        else:
+            needs_emb = bool(ref_index.minilm_train_matrix is not None) or bool(
+                meta["requires_embeddings"]
+            )
+            deps = OodFeatureDependencies(
+                primary_ood_signal=thresholds.primary_ood_signal,
+                needs_embeddings=needs_emb,
+                needs_ref_index=True,
+                needs_ref_index_embeddings=bool(ref_index.minilm_train_matrix is not None),
+                needs_learned_bundle=True,
+                mode="pruning_disabled_full_ref_index",
+            )
+
+        new_encoder = self.encoder
+        if needs_emb and new_encoder is None:
+            from toolselect.embeddings import FrozenMiniLMEncoder, load_embedding_config
+
+            emb_cfg = load_embedding_config(self.settings.embeddings_config_path)
+            if self.settings.local_files_only:
+                emb_cfg = emb_cfg.model_copy(update={"local_files_only": True})
+            new_encoder = FrozenMiniLMEncoder(emb_cfg)
+
+        new_runtime = (
+            "native_sklearn"
+            if model_kind in {"classical_sklearn", "dense_sklearn"}
+            else "native_pytorch"
+        )
+        new_model_version = f"{meta['candidate_id']}+{meta['calibrator_method']}"
+        new_policy_version = f"phase9_v1_{meta['artifact_sha256'][:8]}"
+        new_bundle_id = bundle_id or f"{meta['candidate_id']}__{meta['artifact_sha256'][:8]}"
+
+        # Atomic pointer swap under lock
+        with self._lock:
+            self.policy_meta = meta
+            self.thresholds = thresholds
+            self.ood_bundle = ood_bundle
+            self.ref_index = ref_index
+            self.calibrator = calibrator
+            self.base_model = new_model
+            self.base_model_kind = model_kind
+            self.base_score_kind = actual_sk
+            self.classes = classes
+            self.requires_embeddings = needs_emb
+            self.ood_dependencies = deps
+            self.active_runtime = new_runtime
+            self.model_version = new_model_version
+            self.policy_version = new_policy_version
+            self.active_bundle_id = new_bundle_id
+            if needs_emb:
+                self.encoder = new_encoder
+                self.components["embeddings_encoder"] = ComponentStatus(
+                    status="loaded", detail="Persistent MiniLM ONNX encoder ready."
+                )
+            else:
+                self.encoder = None
+                self.components["embeddings_encoder"] = ComponentStatus(
+                    status="skipped",
+                    detail=(
+                        f"Skipped (ood_mode={deps.mode}, signal={thresholds.primary_ood_signal})."
+                    ),
+                )
+            self.components["policy_classifier"] = ComponentStatus(
+                status="loaded",
+                detail=(f"model={new_model_version}, runtime={new_runtime}, ood_mode={deps.mode}"),
+            )
+
+        return {
+            "bundle_id": new_bundle_id,
+            "model_version": new_model_version,
+            "policy_version": new_policy_version,
+            "runtime": new_runtime,
+        }
 
     def shutdown(self) -> None:
         with self._lock:

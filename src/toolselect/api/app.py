@@ -11,8 +11,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from toolselect.api.auth import TokenRegistry
 from toolselect.api.config import API_VERSION, APP_VERSION, ApiSettings
 from toolselect.api.errors import install_middleware_and_handlers
-from toolselect.api.routers import catalog, execution, health, inference, sandbox
+from toolselect.api.routers import catalog, execution, health, inference, monitoring, sandbox
 from toolselect.api.services import ModelRegistry, SandboxService
+from toolselect.feedback import OpsDatabase
+from toolselect.model_registry import register_bundle_from_policy
+from toolselect.observability import TelemetryCollector
 
 
 def create_app(settings: ApiSettings | None = None) -> FastAPI:
@@ -30,6 +33,45 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         sandbox_service = SandboxService(cfg, models.catalog)
         sandbox_service.initialize()
 
+        telemetry = TelemetryCollector(
+            allowed_tools=frozenset(models.tools_by_id.keys()) if models.tools_by_id else None
+        )
+        ops_db = OpsDatabase(cfg.ops_db_path)
+
+        # Register the active default bundle (and optional verified sibling policy bundles)
+        if models.catalog is not None and models.policy_meta is not None:
+            try:
+                active_reg = register_bundle_from_policy(
+                    ops_db,
+                    policy_artifact_path=cfg.policy_artifact_path,
+                    catalog=models.catalog,
+                    allowed_artifacts_root=cfg.allowed_artifacts_root,
+                    prune_unused_ood_features=cfg.prune_unused_ood_features,
+                    actor_id="system",
+                    mark_active=True,
+                )
+                models.active_bundle_id = str(active_reg["bundle_id"])
+            except Exception:
+                pass
+            if cfg.register_available_bundles_on_startup:
+                sibling_dir = cfg.policy_artifact_path.parent.parent
+                if sibling_dir.is_dir():
+                    for candidate_policy in sorted(sibling_dir.glob("*/policy.json")):
+                        if candidate_policy.resolve() == cfg.policy_artifact_path.resolve():
+                            continue
+                        try:
+                            register_bundle_from_policy(
+                                ops_db,
+                                policy_artifact_path=candidate_policy,
+                                catalog=models.catalog,
+                                allowed_artifacts_root=cfg.allowed_artifacts_root,
+                                prune_unused_ood_features=cfg.prune_unused_ood_features,
+                                actor_id="system",
+                                mark_active=False,
+                            )
+                        except Exception:
+                            continue
+
         app.state.settings = cfg
         app.state.token_registry = TokenRegistry(
             auth_secret=cfg.auth_secret,
@@ -37,9 +79,12 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         )
         app.state.models = models
         app.state.sandbox = sandbox_service
+        app.state.telemetry = telemetry
+        app.state.ops_db = ops_db
         try:
             yield
         finally:
+            ops_db.close()
             sandbox_service.shutdown()
             models.shutdown()
 
@@ -74,6 +119,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     app.include_router(inference.router)
     app.include_router(execution.router)
     app.include_router(sandbox.router)
+    app.include_router(monitoring.router)
 
     return app
 

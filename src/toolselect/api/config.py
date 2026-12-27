@@ -62,12 +62,16 @@ class ApiSettings(BaseModel):
     slot_tagger_dir: Path | None = None
     embeddings_config_path: Path = Path("configs/embeddings_minilm_l6_v2.yaml")
     sandbox_db_path: Path = Path("artifacts/sandbox/api_sandbox.sqlite3")
+    ops_db_path: Path = Path("artifacts/monitoring/ops.sqlite3")
+    allowed_artifacts_root: Path = Path("artifacts")
     local_files_only: bool = True
 
     # Lifecycle & serving controls
     load_models_on_startup: bool = True
     seed_sandbox_if_empty: bool = True
     enable_admin_endpoints: bool = False
+    monitoring_min_drift_samples: int = Field(default=30, ge=5, le=1000)
+    register_available_bundles_on_startup: bool = True
     confirmation_ttl_seconds: int = Field(default=300, ge=30, le=3600)
     inference_runtime: str = (
         "auto"  # auto | native_sklearn | native_pytorch | onnx_runtime | onnx_int8
@@ -113,6 +117,7 @@ class ApiSettings(BaseModel):
 
         retrieval_env = os.environ.get("TOOLSELECT_RETRIEVAL_INDEX_DIR")
         tagger_env = os.environ.get("TOOLSELECT_SLOT_TAGGER_DIR")
+        onnx_env = os.environ.get("TOOLSELECT_ONNX_ARTIFACT_DIR")
         return cls(
             auth_secret=auth_secret,
             confirmation_secret=confirmation_secret,
@@ -142,6 +147,15 @@ class ApiSettings(BaseModel):
                     "artifacts/sandbox/api_sandbox.sqlite3",
                 )
             ),
+            ops_db_path=Path(
+                os.environ.get(
+                    "TOOLSELECT_OPS_DB_PATH",
+                    "artifacts/monitoring/ops.sqlite3",
+                )
+            ),
+            allowed_artifacts_root=Path(
+                os.environ.get("TOOLSELECT_ALLOWED_ARTIFACTS_ROOT", "artifacts")
+            ),
             local_files_only=_parse_bool(os.environ.get("TOOLSELECT_LOCAL_FILES_ONLY"), True),
             load_models_on_startup=_parse_bool(
                 os.environ.get("TOOLSELECT_LOAD_MODELS_ON_STARTUP"), True
@@ -152,9 +166,21 @@ class ApiSettings(BaseModel):
             enable_admin_endpoints=_parse_bool(
                 os.environ.get("TOOLSELECT_ENABLE_ADMIN_ENDPOINTS"), False
             ),
+            monitoring_min_drift_samples=int(
+                os.environ.get("TOOLSELECT_MONITORING_MIN_DRIFT_SAMPLES", "30")
+            ),
+            register_available_bundles_on_startup=_parse_bool(
+                os.environ.get("TOOLSELECT_REGISTER_AVAILABLE_BUNDLES"), True
+            ),
             confirmation_ttl_seconds=int(
                 os.environ.get("TOOLSELECT_CONFIRMATION_TTL_SECONDS", "300")
             ),
+            inference_runtime=os.environ.get("TOOLSELECT_INFERENCE_RUNTIME", "auto").strip(),
+            prune_unused_ood_features=_parse_bool(
+                os.environ.get("TOOLSELECT_PRUNE_UNUSED_OOD_FEATURES"), True
+            ),
+            onnx_artifact_dir=Path(onnx_env) if onnx_env and onnx_env.strip() else None,
+            ort_num_threads=int(os.environ.get("TOOLSELECT_ORT_NUM_THREADS", "4")),
             cors_origins=_parse_csv(
                 os.environ.get("TOOLSELECT_CORS_ORIGINS"),
                 ("http://localhost:5173", "http://127.0.0.1:5173"),

@@ -80,6 +80,25 @@ def classify_request(request: Request, body: ClassifyRequest) -> ClassifyRespons
             message=str(exc),
         ) from exc
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+    telemetry = getattr(request.app.state, "telemetry", None)
+    reason_str = str(getattr(routing, "reason_code", "unknown"))
+    ood_val = getattr(routing, "primary_ood_score", None)
+    max_p = getattr(routing, "calibrated_confidence", None)
+    if telemetry is not None:
+        decision_str = str(getattr(routing, "decision", "") or "").lower()
+        telemetry.record_stage_latency("classification", elapsed_ms)
+        telemetry.record_inference_outcome(
+            outcome=reason_str,
+            selected_tool=getattr(routing, "selected_tool", None),
+            max_calibrated_prob=float(max_p) if isinstance(max_p, (int, float)) else None,
+            ood_score=float(ood_val) if isinstance(ood_val, (int, float)) else None,
+            model_version=models.model_version,
+            policy_version=models.policy_version,
+            clarification_requested=decision_str == "clarify",
+            abstained=decision_str == "abstain",
+        )
+    request.state.outcome = reason_str
+    request.state.stage_timings_ms = {"classification": elapsed_ms}
 
     return ClassifyResponse(
         correlation_id=get_correlation_id(request),
@@ -112,6 +131,10 @@ def retrieve_tools(request: Request, body: RetrieveRequest) -> RetrieveResponse:
             message="Unsupported retrieval method or query error.",
         ) from exc
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+    telemetry = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None:
+        telemetry.record_stage_latency("semantic_retrieval", elapsed_ms)
+    request.state.stage_timings_ms = {"semantic_retrieval": elapsed_ms}
 
     assert models.catalog is not None
     return RetrieveResponse(
@@ -149,6 +172,10 @@ def extract_arguments(request: Request, body: ExtractRequest) -> ExtractResponse
             reference_datetime=ref_dt,
         )
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+    telemetry = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None:
+        telemetry.record_stage_latency("argument_extraction", elapsed_ms)
+    request.state.stage_timings_ms = {"argument_extraction": elapsed_ms}
 
     return ExtractResponse(
         correlation_id=get_correlation_id(request),
@@ -171,6 +198,9 @@ def validate_arguments(request: Request, body: ValidateArgsRequest) -> ValidateA
             message=f"Tool '{body.tool_id}' is not registered in the catalog.",
         )
     result = validate_arguments_against_schema(tool, body.arguments)
+    telemetry = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None and not result.is_valid:
+        telemetry.record_execution_outcome(status="validation_failure")
     return ValidateArgsResponse(
         correlation_id=get_correlation_id(request),
         tool_id=body.tool_id,
@@ -197,6 +227,33 @@ def propose_tool(request: Request, body: ProposeRequest) -> ProposeResponse:
             message=str(exc),
         ) from exc
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+    telemetry = getattr(request.app.state, "telemetry", None)
+    extraction = proposal.extraction
+    val_obj = getattr(extraction, "validation", None) if extraction is not None else None
+    val_failed = bool(val_obj is not None and not getattr(val_obj, "is_valid", True))
+    reason_str = str(proposal.routing_reason_code or proposal.proposal_status)
+    max_p = proposal.calibrated_confidence
+    if max_p is None and proposal.candidate_tools:
+        first_prob = proposal.candidate_tools[0].get("calibrated_prob")
+        if isinstance(first_prob, (int, float)):
+            max_p = float(first_prob)
+    if telemetry is not None:
+        decision_str = str(proposal.decision_type or "").lower()
+        telemetry.record_stage_latency("classification", elapsed_ms)
+        telemetry.record_inference_outcome(
+            outcome=reason_str,
+            selected_tool=proposal.selected_tool,
+            max_calibrated_prob=float(max_p) if isinstance(max_p, (int, float)) else None,
+            ood_score=None,
+            model_version=models.model_version,
+            policy_version=models.policy_version,
+            validation_failed=val_failed,
+            clarification_requested=decision_str == "clarify"
+            or bool(proposal.clarification_questions),
+            abstained=decision_str == "abstain",
+        )
+    request.state.outcome = reason_str
+    request.state.stage_timings_ms = {"classification": elapsed_ms}
 
     return ProposeResponse(
         correlation_id=get_correlation_id(request),

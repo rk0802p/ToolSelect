@@ -72,6 +72,23 @@ def install_middleware_and_handlers(app: FastAPI) -> None:
         response.headers["X-Correlation-ID"] = corr_id
         response.headers["X-Response-Time-Ms"] = f"{elapsed_ms:.3f}"
         response.headers["X-API-Version"] = API_VERSION
+        telemetry = getattr(request.app.state, "telemetry", None)
+        if telemetry is not None:
+            models = getattr(request.app.state, "models", None)
+            stage_timings = getattr(request.state, "stage_timings_ms", None)
+            telemetry.record_http_request(
+                correlation_id=corr_id,
+                method=request.method,
+                path=request.url.path,
+                status_code=response.status_code,
+                duration_ms=elapsed_ms,
+                model_version=getattr(models, "model_version", None),
+                policy_version=getattr(models, "policy_version", None),
+                outcome=getattr(request.state, "outcome", None),
+                error_class=getattr(request.state, "error_class", None),
+                stage_timings_ms=stage_timings if isinstance(stage_timings, dict) else None,
+            )
+            telemetry.record_stage_latency("request_processing", elapsed_ms)
         logger.info(
             "http_request method=%s path=%s status=%s duration_ms=%.3f correlation_id=%s",
             request.method,
