@@ -4207,7 +4207,64 @@ def build_parser() -> argparse.ArgumentParser:
     exec_req.add_argument("--json", action="store_true")
     exec_req.set_defaults(handler=_cmd_execute_request)
 
+    mcp_insp = subparsers.add_parser(
+        "mcp-inspect",
+        help="Inspect deterministic MCP tool names, schemas, and capability metadata.",
+    )
+    mcp_insp.add_argument("--catalog", default="catalog/tools_v2.json")
+    mcp_insp.add_argument("--allow-execution", action="store_true")
+    mcp_insp.add_argument("--json", action="store_true")
+    mcp_insp.set_defaults(handler=_cmd_mcp_inspect)
+
+    mcp_serve = subparsers.add_parser(
+        "mcp-serve",
+        help="Run the optional local ToolSelect MCP stdio server (requires [mcp] extra).",
+    )
+    mcp_serve.set_defaults(handler=_cmd_mcp_serve)
+
     return parser
+
+
+def _cmd_mcp_inspect(args: argparse.Namespace) -> int:
+    from toolselect.mcp_naming import (
+        build_mcp_tool_descriptor,
+        build_meta_tool_descriptors,
+        get_mcp_status_metadata,
+    )
+
+    catalog = load_catalog(args.catalog)
+    status = get_mcp_status_metadata(
+        catalog_version=catalog.catalog_version,
+        tool_count=len(catalog.tools),
+        allow_sandbox_execution=bool(args.allow_execution),
+    )
+    meta_tools = build_meta_tool_descriptors(allow_sandbox_execution=bool(args.allow_execution))
+    cat_tools = [build_mcp_tool_descriptor(t) for t in catalog.tools]
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "status": status,
+                    "meta_tools": meta_tools,
+                    "catalog_tools": cat_tools,
+                },
+                indent=2,
+            )
+        )
+    else:
+        print(f"MCP SDK installed: {status['sdk_installed']}")
+        print(f"Supported transport: {status['transport']}")
+        print(f"Catalog version: {catalog.catalog_version} ({len(cat_tools)} tools)")
+        print(f"Meta-tools ({len(meta_tools)}): {', '.join(t['name'] for t in meta_tools)}")
+        print(f"Allow sandbox execution: {bool(args.allow_execution)}")
+    return 0
+
+
+def _cmd_mcp_serve(_args: argparse.Namespace) -> int:
+    from toolselect.mcp_server import serve_stdio_sync
+
+    serve_stdio_sync()
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -39,6 +39,9 @@ optimization = [
     "onnx>=1.17,<2",
     "onnxruntime>=1.19,<2",
 ]
+mcp = [
+    "mcp>=1.27,<2",
+]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
@@ -71,6 +74,7 @@ packages = ["src/toolselect"]
 [tool.hatch.build.targets.sdist]
 exclude = [
     "/AGENTS.md",
+    "/CONTRIBUTING.md",
     "/learning_journal.md",
     "/interview_prep.md",
     "/.env",
@@ -80,6 +84,8 @@ exclude = [
     "/models",
     "/checkpoints",
     "/cache",
+    "/frontend/node_modules",
+    "/frontend/dist",
     "/data/raw",
     "/data/interim",
     "/data/cache",

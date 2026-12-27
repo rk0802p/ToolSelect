@@ -68,6 +68,7 @@ class ServiceMetaResponse(BaseModel):
     admin_endpoints_enabled: bool = False
     supported_roles: list[str]
     startup_ms: float | None = None
+    mcp_integration: dict[str, Any] | None = None
 
 
 # ---------------------------------------------------------------------------

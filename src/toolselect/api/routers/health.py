@@ -14,6 +14,7 @@ from toolselect.api.schemas import (
 )
 from toolselect.api.services import ModelRegistry, SandboxService
 from toolselect.execution_types import ROLE_PERMISSIONS
+from toolselect.mcp_naming import get_mcp_status_metadata
 
 router = APIRouter(tags=["health"])
 
@@ -68,4 +69,9 @@ def service_metadata(request: Request) -> ServiceMetaResponse:
         admin_endpoints_enabled=settings.enable_admin_endpoints,
         supported_roles=sorted(ROLE_PERMISSIONS.keys()),
         startup_ms=models.startup_ms,
+        mcp_integration=get_mcp_status_metadata(
+            catalog_version=models.catalog.catalog_version if models.catalog else None,
+            tool_count=len(models.catalog.tools) if models.catalog else 0,
+            allow_sandbox_execution=False,
+        ),
     )
