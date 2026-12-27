@@ -58,6 +58,8 @@ Desktop.ini
 /artifacts/api_phase13/
 /artifacts/optimization_phase14/
 /artifacts/final_eval_phase15/
+/artifacts/monitoring/
+/artifacts/sandbox/
 /artifacts/audit/
 /artifacts/checkpoints/
 /artifacts/onnx/
@@ -97,6 +99,10 @@ Desktop.ini
 /data/v1_2_draft/review_ledger.jsonl
 /data/v1_3_draft/review_batches/
 /data/v1_3_draft/review_ledger.jsonl
+
+# Frontend dependencies and build outputs
+/frontend/node_modules/
+/frontend/dist/
 
 # Local logs
 *.log

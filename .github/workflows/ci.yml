@@ -28,7 +28,7 @@ jobs:
         run: uv python install 3.11
 
       - name: Install locked dependencies
-        run: uv sync --locked --extra classical --extra api
+        run: uv sync --locked --extra classical --extra api --extra mcp
 
       - name: Run Ruff lint check
         run: uv run ruff check .
@@ -64,3 +64,35 @@ jobs:
           # Neutral challenge brief & keyword baseline smoke check
           uv run python -c "import contextlib, io; from toolselect.cli import main; buf=io.StringIO(); rc=(contextlib.redirect_stdout(buf).__enter__(), main(['export-challenge-brief']))[1]; raise SystemExit(rc)"
           uv run python -m toolselect predict-tool "Find all overdue invoices for Acme" --keyword
+
+  frontend:
+    name: Frontend (ubuntu-latest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build

@@ -1,0 +1,47 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: toolselect-backend
+    # Bound strictly to localhost by default for local demonstrations
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      # Supply unique secrets via local .env or shell environment (never hardcoded)
+      TOOLSELECT_AUTH_SECRET: ${TOOLSELECT_AUTH_SECRET:?Set TOOLSELECT_AUTH_SECRET in .env}
+      TOOLSELECT_CONFIRMATION_SECRET: ${TOOLSELECT_CONFIRMATION_SECRET:?Set TOOLSELECT_CONFIRMATION_SECRET in .env}
+      TOOLSELECT_AUTH_TOKENS_JSON: ${TOOLSELECT_AUTH_TOKENS_JSON:-{}}
+      TOOLSELECT_CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
+      TOOLSELECT_PRUNE_UNUSED_OOD_FEATURES: "true"
+      TOOLSELECT_ENABLE_ADMIN_ENDPOINTS: "false"
+      TOOLSELECT_SANDBOX_DB_PATH: /app/artifacts/sandbox/api_sandbox.sqlite3
+      TOOLSELECT_OPS_DB_PATH: /app/artifacts/monitoring/ops.sqlite3
+    volumes:
+      # Mount locally prepared model artifacts read-only (artifacts remain gitignored)
+      - ./artifacts/experiments_v1_3:/app/artifacts/experiments_v1_3:ro
+      - ./artifacts/calibration_phase8:/app/artifacts/calibration_phase8:ro
+      - ./artifacts/ood_policy_phase9:/app/artifacts/ood_policy_phase9:ro
+      - ./artifacts/retrieval_phase10:/app/artifacts/retrieval_phase10:ro
+      # Persistent local SQLite volumes for synthetic sandbox & operational DBs
+      - toolselect_sandbox:/app/artifacts/sandbox
+      - toolselect_monitoring:/app/artifacts/monitoring
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: http://127.0.0.1:8000
+    container_name: toolselect-frontend
+    ports:
+      - "127.0.0.1:5173:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  toolselect_sandbox:
+  toolselect_monitoring:

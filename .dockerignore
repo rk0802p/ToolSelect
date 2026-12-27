@@ -1,0 +1,47 @@
+# Private documentation and instructions
+AGENTS.md
+CONTRIBUTING.md
+learning_journal.md
+interview_prep.md
+
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+
+# Git & caches
+.git
+.github
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+.mypy_cache
+dist
+build
+*.egg-info
+
+# Frontend dependencies & build outputs
+frontend/node_modules
+frontend/dist
+
+# Generated runtime artifacts & data (mounted separately via Compose volumes)
+artifacts
+models
+checkpoints
+cache
+logs
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+data/raw
+data/interim
+data/cache
+data/challenge/*.jsonl
+data/challenge/ai_authored_v1/*.jsonl
+data/**/review_batches
+data/**/review_ledger.jsonl
